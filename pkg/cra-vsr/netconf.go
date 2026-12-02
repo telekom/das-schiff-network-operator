@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 	"nemith.io/netconf"
 	"nemith.io/netconf/rpc"
 	ncssh "nemith.io/netconf/transport/ssh"
@@ -89,7 +90,29 @@ type Netconf struct {
 	urls      []string
 }
 
-func NewNetconf(urls []string, user, pwd string, timeout time.Duration) *Netconf {
+// HostKeyCallback returns the SSH host-key callback used for NETCONF sessions.
+//
+// If knownHostsPath is set, server host keys are verified against that
+// OpenSSH known_hosts file. Skipping host-key verification must be requested
+// explicitly with insecure; setting both, or neither, is an error.
+func HostKeyCallback(knownHostsPath string, insecure bool) (ssh.HostKeyCallback, error) {
+	switch {
+	case knownHostsPath != "" && insecure:
+		return nil, errors.New("a known_hosts file and insecure host-key mode are mutually exclusive")
+	case knownHostsPath != "":
+		callback, err := knownhosts.New(knownHostsPath)
+		if err != nil {
+			return nil, fmt.Errorf("error loading known_hosts file %q: %w", knownHostsPath, err)
+		}
+		return callback, nil
+	case insecure:
+		return ssh.InsecureIgnoreHostKey(), nil //nolint:gosec // explicit opt-in by the operator
+	default:
+		return nil, errors.New("no known_hosts file configured and insecure host-key mode not enabled")
+	}
+}
+
+func NewNetconf(urls []string, user, pwd string, hostKeyCallback ssh.HostKeyCallback, timeout time.Duration) *Netconf {
 	return &Netconf{
 		urls:    urls,
 		timeout: timeout,
@@ -98,11 +121,7 @@ func NewNetconf(urls []string, user, pwd string, timeout time.Duration) *Netconf
 			Auth: []ssh.AuthMethod{
 				ssh.Password(pwd),
 			},
-			// InsecureIgnoreHostKey is acceptable here because the NETCONF target is a
-			// locally managed network device reachable only within the cluster's trust
-			// boundary. Host-key verification would require pre-distributing known-hosts
-			// for each device and is not operationally feasible in this environment.
-			HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec
+			HostKeyCallback: hostKeyCallback,
 		},
 	}
 }

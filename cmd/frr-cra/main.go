@@ -564,7 +564,7 @@ func applyConfig(w http.ResponseWriter, r *http.Request) {
 	// Mirroring is an additive, non-disruptive observability feature, so a mirror
 	// programming error must not fail the whole node configuration.
 	if err := nlManager.ReconcileMirror(&craConfiguration.NetlinkConfiguration); err != nil {
-		log.Println("Warning: failed to reconcile mirror configuration (continuing):", err)
+		log.Print(logSanitizer.Replace(fmt.Sprintf("Warning: failed to reconcile mirror configuration (continuing): %v", err)))
 	}
 
 	w.WriteHeader(http.StatusOK)
@@ -585,17 +585,10 @@ func parseApplyRequest(r *http.Request, cfg *cra.Configuration) error {
 }
 
 // writeFRRConfig writes the FRR daemon configuration to disk.
+// os.WriteFile also reports errors from closing the file.
 func writeFRRConfig(frrConfig string) error {
-	file, err := os.OpenFile(frrConfigPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:mnd
-	if err != nil {
-		return fmt.Errorf("failed to open FRR config file: %w", err)
-	}
-	if _, err = io.Copy(file, strings.NewReader(frrConfig)); err != nil {
-		_ = file.Close()
+	if err := os.WriteFile(frrConfigPath, []byte(frrConfig), 0o600); err != nil { //nolint:mnd
 		return fmt.Errorf("failed to write FRR config: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("failed to close FRR config file: %w", err)
 	}
 	return nil
 }

@@ -24,11 +24,13 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"golang.org/x/crypto/ssh"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -175,12 +177,51 @@ func createCraManager() (*cra.Manager, error) {
 		return nil, fmt.Errorf("no CRA password provided")
 	}
 
-	craManager, err := cra.NewManager(urls, user, pwd, timeout, ctrl.Log.WithName("setup"))
+	hostKeyCallback, err := craHostKeyCallback()
+	if err != nil {
+		return nil, err
+	}
+
+	craManager, err := cra.NewManager(urls, user, pwd, hostKeyCallback, timeout, ctrl.Log.WithName("setup"))
 	if err != nil {
 		return nil, fmt.Errorf("error creating CRA manager: %w", err)
 	}
 
 	return craManager, nil
+}
+
+// craHostKeyCallback selects how the NETCONF SSH host key of the CRA is
+// verified. CRA_SSH_KNOWN_HOSTS points to an OpenSSH known_hosts file;
+// CRA_SSH_INSECURE_IGNORE_HOST_KEY=true explicitly disables verification.
+// Only if neither variable is present does verification stay disabled as in
+// previous releases. A warning is logged whenever verification is disabled.
+func craHostKeyCallback() (ssh.HostKeyCallback, error) {
+	knownHosts, knownHostsSet := os.LookupEnv("CRA_SSH_KNOWN_HOSTS")
+	if knownHostsSet && knownHosts == "" {
+		return nil, fmt.Errorf("CRA_SSH_KNOWN_HOSTS is set but empty")
+	}
+
+	insecure := false
+	insecureEnv, insecureSet := os.LookupEnv("CRA_SSH_INSECURE_IGNORE_HOST_KEY")
+	if insecureSet {
+		var err error
+		if insecure, err = strconv.ParseBool(insecureEnv); err != nil {
+			return nil, fmt.Errorf("error parsing CRA_SSH_INSECURE_IGNORE_HOST_KEY: %w", err)
+		}
+	}
+
+	if !knownHostsSet && !insecureSet {
+		insecure = true
+	}
+	if insecure && !knownHostsSet {
+		setupLog.Info("WARNING: NETCONF SSH host keys are not verified; set CRA_SSH_KNOWN_HOSTS to enable verification")
+	}
+
+	callback, err := cra.HostKeyCallback(knownHosts, insecure)
+	if err != nil {
+		return nil, fmt.Errorf("error configuring CRA SSH host-key verification: %w", err)
+	}
+	return callback, nil
 }
 
 func setupReconcilers(

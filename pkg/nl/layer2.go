@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/vishvananda/netlink"
@@ -24,14 +23,34 @@ const (
 
 var procSysNetPath = "/proc/sys/net"
 
-// sanitizeIntfName validates that an interface name is a single path component
-// with no directory traversal. Returns the sanitized name or an error.
+// latin1NBSP is the Latin-1 no-break space, which the kernel's isspace() treats
+// as whitespace in interface names.
+const latin1NBSP = 0xa0
+
+// sanitizeIntfName checks that name is a valid Linux interface name, so that it
+// can be used as a single path element below /proc/sys/net. It applies the rules
+// of the kernel's dev_valid_name() (non-empty, shorter than IFNAMSIZ, not "." or
+// "..", no '/', ':' or whitespace as the kernel's isspace() defines it) and also
+// rejects backslashes, NUL bytes and the names "all" and "default", which select
+// namespace-wide sysctls instead of a single interface. Invalid names are
+// rejected, never rewritten.
 func sanitizeIntfName(name string) (string, error) {
-	s := filepath.Base(name)
-	if s == "." || s == ".." || strings.ContainsAny(s, "/\\") {
+	invalid := name == "" || len(name) >= unix.IFNAMSIZ ||
+		name == "." || name == ".." || name == "all" || name == "default"
+	for i := 0; i < len(name) && !invalid; i++ {
+		switch c := name[i]; {
+		case c == '/', c == ':', c == '\\', c == 0:
+			invalid = true
+		case c == ' ', c >= '\t' && c <= '\r', c == latin1NBSP: // kernel isspace()
+			invalid = true
+		}
+	}
+	if invalid {
 		return "", fmt.Errorf("invalid interface name: %q", name)
 	}
-	return s, nil
+	// filepath.Base does not change a valid name; it makes explicit that the
+	// result is a single path element.
+	return filepath.Base(name), nil
 }
 
 // segmentationFeatureCandidates lists the offload features to toggle, keyed by
@@ -296,7 +315,7 @@ func (n *Manager) reconcileIPAddresses(intf netlink.Link, current, desired []*ne
 
 func (n *Manager) reconcileEUIAutogeneration(intfName string, intf netlink.Link, desired []*netlink.Addr) error {
 	enableEUI := len(desired) > 0
-	if err := n.setEUIAutogeneration(intfName, enableEUI); err != nil {
+	if err := SetEUIAutogeneration(intfName, enableEUI); err != nil {
 		return fmt.Errorf("error setting EUI autogeneration: %w", err)
 	}
 	if !enableEUI {
