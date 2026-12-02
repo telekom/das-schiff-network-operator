@@ -8,7 +8,7 @@ import (
 )
 
 func TestSanitizeIntfName(t *testing.T) {
-	valid := []string{"eth0", "br.l2.100", "vr.cluster", "vlan-100_x@y", strings.Repeat("a", 15)}
+	valid := []string{"eth0", "br.l2.100", "vr.cluster", "vlan-100_x@y", "vlan\u2003x", "alll", strings.Repeat("a", 15)}
 	for _, name := range valid {
 		got, err := sanitizeIntfName(name)
 		if err != nil {
@@ -22,7 +22,8 @@ func TestSanitizeIntfName(t *testing.T) {
 	invalid := []string{
 		"", ".", "..",
 		"../eth0", "a/b", "/etc", `a\b`,
-		"eth0:1", "eth 0", "eth0\n", "eth\t0",
+		"eth0:1", "eth 0", "eth0\n", "eth\t0", "eth\v0", "eth\u00a00", "eth\x000",
+		"all", "default",
 		strings.Repeat("a", 16),
 	}
 	for _, name := range invalid {
