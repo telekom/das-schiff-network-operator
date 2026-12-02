@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/go-logr/logr"
@@ -137,7 +136,7 @@ func createVLAN(masterInterface netlink.Link, vlanConfig *netplanVlan, name stri
 	if err := netlink.LinkSetAlias(&link, fmt.Sprintf("%s%s", vlanAliasPrefix, name)); err != nil {
 		return fmt.Errorf("error setting alias for vlan %s: %w", name, err)
 	}
-	if err := setEUIAutogeneration(link.Attrs().Name, false); err != nil {
+	if err := nl.SetEUIAutogeneration(link.Attrs().Name, false); err != nil {
 		return fmt.Errorf("error setting EUI autogeneration: %w", err)
 	}
 	if err := netlink.LinkSetUp(&link); err != nil {
@@ -290,7 +289,7 @@ func deleteBridgeVlan(bridge *netlink.Bridge, existing netlink.Link) error {
 }
 
 func reconcileExistingAddresses(existingInterface netlink.Link, device netplan.Device) error {
-	if err := setEUIAutogeneration(existingInterface.Attrs().Name, false); err != nil {
+	if err := nl.SetEUIAutogeneration(existingInterface.Attrs().Name, false); err != nil {
 		return fmt.Errorf("error setting EUI autogeneration: %w", err)
 	}
 	if err := reconcileAddresses(existingInterface, device); err != nil {
@@ -435,7 +434,7 @@ func reconcileLoopbacks(devices map[string]netplan.Device) error {
 			if err := netlink.LinkSetAlias(&link, fmt.Sprintf("%s%s", dummyAliasPrefix, name)); err != nil {
 				return fmt.Errorf("error setting alias for dummy %s: %w", name, err)
 			}
-			if err := setEUIAutogeneration(link.Attrs().Name, false); err != nil {
+			if err := nl.SetEUIAutogeneration(link.Attrs().Name, false); err != nil {
 				return fmt.Errorf("error setting EUI autogeneration: %w", err)
 			}
 			if err := netlink.LinkSetUp(&link); err != nil {
@@ -496,30 +495,6 @@ func (reconciler *NodeNetplanConfigReconciler) Reconcile(ctx context.Context) er
 		}
 	}
 
-	return nil
-}
-
-func setEUIAutogeneration(intfName string, generateEUI bool) error {
-	safe := filepath.Base(intfName)
-	if safe == "." || safe == ".." || strings.ContainsAny(safe, "/\\") {
-		return fmt.Errorf("invalid interface name: %q", intfName)
-	}
-	fileName := fmt.Sprintf("/proc/sys/net/ipv6/conf/%s/addr_gen_mode", safe)
-	file, err := os.OpenFile(fileName, os.O_WRONLY, 0)
-	if err != nil {
-		return fmt.Errorf("error opening file: %w", err)
-	}
-	value := "1"
-	if generateEUI {
-		value = "0"
-	}
-	if _, err := fmt.Fprintf(file, "%s\n", value); err != nil {
-		file.Close()
-		return fmt.Errorf("error writing to file: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("error closing file: %w", err)
-	}
 	return nil
 }
 

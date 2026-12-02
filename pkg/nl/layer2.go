@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/exp/maps"
@@ -24,14 +25,21 @@ const (
 
 var procSysNetPath = "/proc/sys/net"
 
-// sanitizeIntfName validates that an interface name is a single path component
-// with no directory traversal. Returns the sanitized name or an error.
+// sanitizeIntfName checks that name is a valid Linux interface name, so that it
+// can be used as a single path element below /proc/sys/net. It applies the rules
+// of the kernel's dev_valid_name() (non-empty, shorter than IFNAMSIZ, not "." or
+// "..", no '/', ':' or whitespace) and also rejects backslashes. Invalid names are
+// rejected, never rewritten.
 func sanitizeIntfName(name string) (string, error) {
-	s := filepath.Base(name)
-	if s == "." || s == ".." || strings.ContainsAny(s, "/\\") {
+	if name == "" || len(name) >= unix.IFNAMSIZ || name == "." || name == ".." ||
+		strings.ContainsFunc(name, func(r rune) bool {
+			return r == '/' || r == '\\' || r == ':' || unicode.IsSpace(r)
+		}) {
 		return "", fmt.Errorf("invalid interface name: %q", name)
 	}
-	return s, nil
+	// filepath.Base does not change a valid name; it makes explicit that the
+	// result is a single path element.
+	return filepath.Base(name), nil
 }
 
 // segmentationFeatureCandidates lists the offload features to toggle, keyed by
@@ -296,7 +304,7 @@ func (n *Manager) reconcileIPAddresses(intf netlink.Link, current, desired []*ne
 
 func (n *Manager) reconcileEUIAutogeneration(intfName string, intf netlink.Link, desired []*netlink.Addr) error {
 	enableEUI := len(desired) > 0
-	if err := n.setEUIAutogeneration(intfName, enableEUI); err != nil {
+	if err := SetEUIAutogeneration(intfName, enableEUI); err != nil {
 		return fmt.Errorf("error setting EUI autogeneration: %w", err)
 	}
 	if !enableEUI {
