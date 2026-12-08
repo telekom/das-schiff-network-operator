@@ -42,6 +42,12 @@ func (a *CRAVSRConfigApplier) ApplyConfig(ctx context.Context, cfg *v1alpha1.Nod
 	return nil
 }
 
+// appliedStateID covers every policy and environment override that changes how
+// the CRA-VSR agent renders an unchanged NodeNetworkConfig.
+func appliedStateID() string {
+	return garp.AppliedStateID() + " " + cra.SendRedirectsStateID()
+}
+
 // NodeNetworkConfigReconciler wraps the common reconciler with CRA-VSR specific logic.
 type NodeNetworkConfigReconciler struct {
 	*common.NodeNetworkConfigReconciler
@@ -66,7 +72,7 @@ func NewNodeNetworkConfigReconciler(
 		common.ReconcilerOptions{
 			RestoreOnReconcileFailure: false, // VSR cannot commit invalid configs
 			LocalASN:                  craManager.LocalASN(),
-			AppliedStateID:            garp.AppliedStateID(),
+			AppliedStateID:            appliedStateID(),
 		},
 	)
 	if err != nil {
