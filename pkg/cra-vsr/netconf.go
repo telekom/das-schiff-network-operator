@@ -244,10 +244,19 @@ func knownHostKeyTypes(hostKeyCallback ssh.HostKeyCallback, address string, vali
 }
 
 // rejectWeakRSAHostKey wraps next and refuses RSA host keys shorter than
-// minBits before any credential is sent.
+// minBits before any credential is sent. For a host certificate it checks the
+// certified key and the key of the signing CA.
 func rejectWeakRSAHostKey(next ssh.HostKeyCallback, minBits int) ssh.HostKeyCallback {
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
-		if cryptoKey, ok := key.(ssh.CryptoPublicKey); ok {
+		keys := []ssh.PublicKey{key}
+		if cert, ok := key.(*ssh.Certificate); ok {
+			keys = []ssh.PublicKey{cert.Key, cert.SignatureKey}
+		}
+		for _, k := range keys {
+			cryptoKey, ok := k.(ssh.CryptoPublicKey)
+			if !ok {
+				continue
+			}
 			if rsaKey, ok := cryptoKey.CryptoPublicKey().(*rsa.PublicKey); ok && rsaKey.N.BitLen() < minBits {
 				return fmt.Errorf("host key of %s: RSA key has %d bits, need at least %d", hostname, rsaKey.N.BitLen(), minBits)
 			}
