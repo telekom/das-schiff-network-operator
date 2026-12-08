@@ -614,3 +614,51 @@ func TestHostKeyAlgorithmsFor(t *testing.T) {
 		})
 	}
 }
+
+func newTestHostCert(t *testing.T, host, ca ssh.Signer) *ssh.Certificate {
+	t.Helper()
+
+	cert := &ssh.Certificate{
+		Key:         host.PublicKey(),
+		CertType:    ssh.HostCert,
+		ValidBefore: ssh.CertTimeInfinity,
+	}
+	if err := cert.SignCert(rand.Reader, ca); err != nil {
+		t.Fatalf("sign host certificate: %v", err)
+	}
+	return cert
+}
+
+// A host certificate does not expose its RSA key the way a plain host key
+// does; the minimum must still apply to the certified key and to the CA key.
+// The client offers no certificate host key algorithm today, so this guards
+// the callback against a later change of the algorithm lists.
+func TestRejectWeakRSAHostKey_HostCertificates(t *testing.T) {
+	weakRSA := newTestRSASigner(t, 2048)
+	strongRSA := newTestRSASigner(t, 3072)
+	ed := newTestED25519Signer(t)
+
+	tests := []struct {
+		name    string
+		key     ssh.PublicKey
+		wantErr string
+	}{
+		{"weak RSA key in certificate", newTestHostCert(t, weakRSA, ed), "RSA key has 2048 bits, need at least 3072"},
+		{"certificate signed by weak RSA CA", newTestHostCert(t, ed, weakRSA), "RSA key has 2048 bits, need at least 3072"},
+		{"strong RSA key and CA", newTestHostCert(t, strongRSA, strongRSA), ""},
+		{"ed25519 key and CA", newTestHostCert(t, ed, ed), ""},
+	}
+
+	accept := func(string, net.Addr, ssh.PublicKey) error { return nil }
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := rejectWeakRSAHostKey(accept, DefaultMinRSAHostKeyBits)("router", &net.TCPAddr{}, tt.key)
+			switch {
+			case tt.wantErr == "" && err != nil:
+				t.Fatalf("error = %v, want nil", err)
+			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
+				t.Fatalf("error = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
