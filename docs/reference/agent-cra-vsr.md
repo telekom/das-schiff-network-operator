@@ -57,6 +57,9 @@ set exits at start with an error that names `CRA_PASSWORD_FILE`. Choose one:
   `CRA_PASSWORD_FILE` in the DaemonSet:
 
   ```yaml
+  - op: test # fails the build if the env order changed
+    path: /spec/template/spec/containers/0/env/3/name
+    value: CRA_PRIVATE_KEY_FILE
   - op: replace
     path: /spec/template/spec/containers/0/env/3
     value:
