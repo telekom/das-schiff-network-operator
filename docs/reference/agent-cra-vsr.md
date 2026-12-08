@@ -27,6 +27,8 @@ The agent refuses to start when neither `CRA_PRIVATE_KEY_FILE` nor
 `CRA_PASSWORD_FILE` is set, when the file is missing, cannot be parsed, or has a
 mode wider than `0600` (any group or other permission, or the owner execute bit).
 Neither the key nor the password appears in a log line or error message.
+The agent reads the credential file once at start: after replacing the key or the
+password, restart the agent Pod.
 
 The default manifest (`config/agent-cra-vsr/agent.yaml`) mounts the host
 directory `/etc/cra/netconf` read-only at the same path and sets
