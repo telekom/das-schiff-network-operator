@@ -43,6 +43,12 @@ func (a *CRAVSRConfigApplier) ApplyConfig(ctx context.Context, cfg *v1alpha1.Nod
 	return nil
 }
 
+// appliedStateID covers every policy and environment override that changes how
+// the CRA-VSR agent renders an unchanged NodeNetworkConfig.
+func appliedStateID() string {
+	return garp.AppliedStateID() + " " + cra.SendRedirectsStateID()
+}
+
 // resolveGratuitousARP returns the spec of cfg with the effective gratuitous ARP
 // setting on every Layer 2 network. CRA-VSR rejects unless the network or the
 // NWOP_L2_ACCEPT_GARP that cfg was applied with asks for it.
@@ -81,7 +87,7 @@ func NewNodeNetworkConfigReconciler(
 		common.ReconcilerOptions{
 			RestoreOnReconcileFailure: false, // VSR cannot commit invalid configs
 			LocalASN:                  craManager.LocalASN(),
-			AppliedStateID:            garp.AppliedStateID(),
+			AppliedStateID:            appliedStateID(),
 		},
 	)
 	if err != nil {
