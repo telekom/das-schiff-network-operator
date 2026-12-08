@@ -59,6 +59,9 @@ itself is decided only by `interfaceRef`.
     value (`/ system network-stack ipv4 send-redirects false`) off in the router's
     initial configuration as well. Transitional opt-out: `NWOP_SEND_REDIRECTS=true`
     on the agent DaemonSet omits the leaf and keeps the router default.
+    After an agent upgrade or a change of the variable, the restarted agent
+    applies the node's existing configuration once more, so the setting reaches
+    interfaces that already exist.
 
 ## Prerequisites
 

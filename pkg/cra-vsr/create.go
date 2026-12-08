@@ -122,13 +122,32 @@ func (m *Manager) createBridge(
 	return &intfs.Bridges[len(intfs.Bridges)-1]
 }
 
+// sendRedirectsEnv is the transitional opt-out of disableSendRedirects.
+const sendRedirectsEnv = "NWOP_SEND_REDIRECTS"
+
+// sendRedirectsPolicyVersion names the send-redirects rendering. Change it when
+// the rendering of an unchanged NodeNetworkConfig changes.
+const sendRedirectsPolicyVersion = "send-redirects/v1"
+
+func keepSendRedirects() bool {
+	return os.Getenv(sendRedirectsEnv) == "true"
+}
+
+// SendRedirectsStateID identifies the send-redirects policy version and the
+// effective opt-out, for common.ReconcilerOptions.AppliedStateID: when either
+// changes, the agent applies an unchanged NodeNetworkConfig again after its
+// restart.
+func SendRedirectsStateID() string {
+	return fmt.Sprintf("%s %s=%t", sendRedirectsPolicyVersion, sendRedirectsEnv, keepSendRedirects())
+}
+
 // disableSendRedirects sets send-redirects to false on every bridge, VXLAN and
 // VLAN that the agent creates in the namespace and its VRFs, so that the router
 // does not steer hosts to another next hop with ICMP redirects.
 // NWOP_SEND_REDIRECTS=true omits the leaf and keeps the router default; it is a
 // transitional opt-out.
 func disableSendRedirects(ns *Namespace) {
-	if os.Getenv("NWOP_SEND_REDIRECTS") == "true" {
+	if keepSendRedirects() {
 		return
 	}
 
