@@ -2,7 +2,7 @@ module github.com/telekom/das-schiff-network-operator
 
 go 1.25.0
 
-toolchain go1.26.10
+toolchain go1.26.12
 
 require (
 	github.com/cilium/ebpf v0.22.0
