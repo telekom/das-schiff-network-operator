@@ -720,7 +720,7 @@
           </ipv6>
           <network-stack>
             <ipv4>
-              <arp-accept-gratuitous>always</arp-accept-gratuitous>
+              <arp-accept-gratuitous>never</arp-accept-gratuitous>
               <send-redirects>false</send-redirects>
             </ipv4>
             <ipv6>
@@ -759,7 +759,7 @@
           </ipv6>
           <network-stack>
             <ipv4>
-              <arp-accept-gratuitous>always</arp-accept-gratuitous>
+              <arp-accept-gratuitous>never</arp-accept-gratuitous>
               <send-redirects>false</send-redirects>
             </ipv4>
             <ipv6>
