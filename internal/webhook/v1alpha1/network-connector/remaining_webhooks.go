@@ -25,6 +25,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	nc "github.com/telekom/das-schiff-network-operator/api/v1alpha1/network-connector"
 )
 
 var (
@@ -41,8 +43,9 @@ var (
 // BGPPeering webhook.
 // ===========================================================================
 
-func (r *BGPPeering) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupBGPPeeringWebhookWithManager registers the BGPPeering validating webhook with the manager.
+func SetupBGPPeeringWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &nc.BGPPeering{}).WithValidator(&BGPPeeringCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building BGPPeering webhook: %w", err)
 	}
 	return nil
@@ -50,16 +53,19 @@ func (r *BGPPeering) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-bgppeering,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=bgppeerings,verbs=create;update,versions=v1alpha1,name=vbgppeering.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*BGPPeering] = &BGPPeering{}
+// BGPPeeringCustomValidator validates BGPPeering resources.
+type BGPPeeringCustomValidator struct{}
 
-func (*BGPPeering) ValidateCreate(_ context.Context, r *BGPPeering) (admission.Warnings, error) {
+var _ admission.Validator[*nc.BGPPeering] = &BGPPeeringCustomValidator{}
+
+func (*BGPPeeringCustomValidator) ValidateCreate(_ context.Context, r *nc.BGPPeering) (admission.Warnings, error) {
 	bgppeeringlog.Info("validate create", "name", r.Name)
-	return nil, r.validateBGPPeering()
+	return nil, validateBGPPeering(r)
 }
 
-func (*BGPPeering) ValidateUpdate(_ context.Context, old, r *BGPPeering) (admission.Warnings, error) {
+func (*BGPPeeringCustomValidator) ValidateUpdate(_ context.Context, old, r *nc.BGPPeering) (admission.Warnings, error) {
 	bgppeeringlog.Info("validate update", "name", r.Name)
-	if err := r.validateBGPPeering(); err != nil {
+	if err := validateBGPPeering(r); err != nil {
 		return nil, err
 	}
 	if old.Spec.Mode != r.Spec.Mode {
@@ -68,16 +74,16 @@ func (*BGPPeering) ValidateUpdate(_ context.Context, old, r *BGPPeering) (admiss
 	return nil, nil
 }
 
-func (*BGPPeering) ValidateDelete(_ context.Context, r *BGPPeering) (admission.Warnings, error) {
+func (*BGPPeeringCustomValidator) ValidateDelete(_ context.Context, r *nc.BGPPeering) (admission.Warnings, error) {
 	bgppeeringlog.Info("validate delete", "name", r.Name)
 	return nil, nil
 }
 
-func (r *BGPPeering) validateBGPPeering() error {
-	if r.Spec.Mode != BGPPeeringModeListenRange && r.Spec.Mode != BGPPeeringModeLoopbackPeer {
-		return fmt.Errorf("spec.mode must be %q or %q, got %q", BGPPeeringModeListenRange, BGPPeeringModeLoopbackPeer, r.Spec.Mode)
+func validateBGPPeering(r *nc.BGPPeering) error {
+	if r.Spec.Mode != nc.BGPPeeringModeListenRange && r.Spec.Mode != nc.BGPPeeringModeLoopbackPeer {
+		return fmt.Errorf("spec.mode must be %q or %q, got %q", nc.BGPPeeringModeListenRange, nc.BGPPeeringModeLoopbackPeer, r.Spec.Mode)
 	}
-	if r.Spec.Mode == BGPPeeringModeListenRange {
+	if r.Spec.Mode == nc.BGPPeeringModeListenRange {
 		if r.Spec.Ref.AttachmentRef == nil || *r.Spec.Ref.AttachmentRef == "" {
 			return fmt.Errorf("spec.ref.attachmentRef is required for listenRange mode")
 		}
@@ -88,7 +94,7 @@ func (r *BGPPeering) validateBGPPeering() error {
 			return fmt.Errorf("spec.ref.inboundRefs must not be set for listenRange mode")
 		}
 	}
-	if r.Spec.Mode == BGPPeeringModeLoopbackPeer {
+	if r.Spec.Mode == nc.BGPPeeringModeLoopbackPeer {
 		if len(r.Spec.Ref.InboundRefs) == 0 {
 			return fmt.Errorf("spec.ref.inboundRefs must not be empty for loopbackPeer mode")
 		}
@@ -106,8 +112,9 @@ func (r *BGPPeering) validateBGPPeering() error {
 // PodNetwork webhook
 // ===========================================================================
 
-func (r *PodNetwork) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupPodNetworkWebhookWithManager registers the PodNetwork validating webhook with the manager.
+func SetupPodNetworkWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &nc.PodNetwork{}).WithValidator(&PodNetworkCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building PodNetwork webhook: %w", err)
 	}
 	return nil
@@ -115,16 +122,19 @@ func (r *PodNetwork) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-podnetwork,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=podnetworks,verbs=create;update,versions=v1alpha1,name=vpodnetwork.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*PodNetwork] = &PodNetwork{}
+// PodNetworkCustomValidator validates PodNetwork resources.
+type PodNetworkCustomValidator struct{}
 
-func (*PodNetwork) ValidateCreate(_ context.Context, r *PodNetwork) (admission.Warnings, error) {
+var _ admission.Validator[*nc.PodNetwork] = &PodNetworkCustomValidator{}
+
+func (*PodNetworkCustomValidator) ValidateCreate(_ context.Context, r *nc.PodNetwork) (admission.Warnings, error) {
 	podnetworklog.Info("validate create", "name", r.Name)
-	return nil, r.validatePodNetwork()
+	return nil, validatePodNetwork(r)
 }
 
-func (*PodNetwork) ValidateUpdate(_ context.Context, old, r *PodNetwork) (admission.Warnings, error) {
+func (*PodNetworkCustomValidator) ValidateUpdate(_ context.Context, old, r *nc.PodNetwork) (admission.Warnings, error) {
 	podnetworklog.Info("validate update", "name", r.Name)
-	if err := r.validatePodNetwork(); err != nil {
+	if err := validatePodNetwork(r); err != nil {
 		return nil, err
 	}
 	if old.Spec.NetworkRef != r.Spec.NetworkRef {
@@ -133,12 +143,12 @@ func (*PodNetwork) ValidateUpdate(_ context.Context, old, r *PodNetwork) (admiss
 	return nil, nil
 }
 
-func (*PodNetwork) ValidateDelete(_ context.Context, r *PodNetwork) (admission.Warnings, error) {
+func (*PodNetworkCustomValidator) ValidateDelete(_ context.Context, r *nc.PodNetwork) (admission.Warnings, error) {
 	podnetworklog.Info("validate delete", "name", r.Name)
 	return nil, nil
 }
 
-func (r *PodNetwork) validatePodNetwork() error {
+func validatePodNetwork(r *nc.PodNetwork) error {
 	if r.Spec.NetworkRef == "" {
 		return fmt.Errorf("spec.networkRef must not be empty")
 	}
@@ -149,8 +159,9 @@ func (r *PodNetwork) validatePodNetwork() error {
 // Collector webhook
 // ===========================================================================
 
-func (r *Collector) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupCollectorWebhookWithManager registers the Collector validating webhook with the manager.
+func SetupCollectorWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &nc.Collector{}).WithValidator(&CollectorCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building Collector webhook: %w", err)
 	}
 	return nil
@@ -158,16 +169,19 @@ func (r *Collector) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-collector,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=collectors,verbs=create;update,versions=v1alpha1,name=vcollector.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*Collector] = &Collector{}
+// CollectorCustomValidator validates Collector resources.
+type CollectorCustomValidator struct{}
 
-func (*Collector) ValidateCreate(_ context.Context, r *Collector) (admission.Warnings, error) {
+var _ admission.Validator[*nc.Collector] = &CollectorCustomValidator{}
+
+func (*CollectorCustomValidator) ValidateCreate(_ context.Context, r *nc.Collector) (admission.Warnings, error) {
 	collectorlog.Info("validate create", "name", r.Name)
-	return nil, r.validateCollector()
+	return nil, validateCollector(r)
 }
 
-func (*Collector) ValidateUpdate(_ context.Context, old, r *Collector) (admission.Warnings, error) {
+func (*CollectorCustomValidator) ValidateUpdate(_ context.Context, old, r *nc.Collector) (admission.Warnings, error) {
 	collectorlog.Info("validate update", "name", r.Name)
-	if err := r.validateCollector(); err != nil {
+	if err := validateCollector(r); err != nil {
 		return nil, err
 	}
 	if old.Spec.Protocol != r.Spec.Protocol {
@@ -176,12 +190,12 @@ func (*Collector) ValidateUpdate(_ context.Context, old, r *Collector) (admissio
 	return nil, nil
 }
 
-func (*Collector) ValidateDelete(_ context.Context, r *Collector) (admission.Warnings, error) {
+func (*CollectorCustomValidator) ValidateDelete(_ context.Context, r *nc.Collector) (admission.Warnings, error) {
 	collectorlog.Info("validate delete", "name", r.Name)
 	return nil, nil
 }
 
-func (r *Collector) validateCollector() error {
+func validateCollector(r *nc.Collector) error {
 	if r.Spec.Address == "" {
 		return fmt.Errorf("spec.address must not be empty")
 	}
@@ -207,8 +221,9 @@ func (r *Collector) validateCollector() error {
 // TrafficMirror webhook
 // ===========================================================================
 
-func (r *TrafficMirror) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupTrafficMirrorWebhookWithManager registers the TrafficMirror validating webhook with the manager.
+func SetupTrafficMirrorWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &nc.TrafficMirror{}).WithValidator(&TrafficMirrorCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building TrafficMirror webhook: %w", err)
 	}
 	return nil
@@ -216,24 +231,27 @@ func (r *TrafficMirror) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-trafficmirror,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=trafficmirrors,verbs=create;update,versions=v1alpha1,name=vtrafficmirror.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*TrafficMirror] = &TrafficMirror{}
+// TrafficMirrorCustomValidator validates TrafficMirror resources.
+type TrafficMirrorCustomValidator struct{}
 
-func (*TrafficMirror) ValidateCreate(_ context.Context, r *TrafficMirror) (admission.Warnings, error) {
+var _ admission.Validator[*nc.TrafficMirror] = &TrafficMirrorCustomValidator{}
+
+func (*TrafficMirrorCustomValidator) ValidateCreate(_ context.Context, r *nc.TrafficMirror) (admission.Warnings, error) {
 	trafficmirrorlog.Info("validate create", "name", r.Name)
-	return nil, r.validateTrafficMirror()
+	return nil, validateTrafficMirror(r)
 }
 
-func (*TrafficMirror) ValidateUpdate(_ context.Context, _, r *TrafficMirror) (admission.Warnings, error) {
+func (*TrafficMirrorCustomValidator) ValidateUpdate(_ context.Context, _, r *nc.TrafficMirror) (admission.Warnings, error) {
 	trafficmirrorlog.Info("validate update", "name", r.Name)
-	return nil, r.validateTrafficMirror()
+	return nil, validateTrafficMirror(r)
 }
 
-func (*TrafficMirror) ValidateDelete(_ context.Context, r *TrafficMirror) (admission.Warnings, error) {
+func (*TrafficMirrorCustomValidator) ValidateDelete(_ context.Context, r *nc.TrafficMirror) (admission.Warnings, error) {
 	trafficmirrorlog.Info("validate delete", "name", r.Name)
 	return nil, nil
 }
 
-func (r *TrafficMirror) validateTrafficMirror() error {
+func validateTrafficMirror(r *nc.TrafficMirror) error {
 	if r.Spec.Source.Name == "" {
 		return fmt.Errorf("spec.source.name must not be empty")
 	}
@@ -259,8 +277,9 @@ func (r *TrafficMirror) validateTrafficMirror() error {
 // AnnouncementPolicy webhook
 // ===========================================================================
 
-func (r *AnnouncementPolicy) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupAnnouncementPolicyWebhookWithManager registers the AnnouncementPolicy validating webhook with the manager.
+func SetupAnnouncementPolicyWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &nc.AnnouncementPolicy{}).WithValidator(&AnnouncementPolicyCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building AnnouncementPolicy webhook: %w", err)
 	}
 	return nil
@@ -268,24 +287,27 @@ func (r *AnnouncementPolicy) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-announcementpolicy,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=announcementpolicies,verbs=create;update,versions=v1alpha1,name=vannouncementpolicy.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*AnnouncementPolicy] = &AnnouncementPolicy{}
+// AnnouncementPolicyCustomValidator validates AnnouncementPolicy resources.
+type AnnouncementPolicyCustomValidator struct{}
 
-func (*AnnouncementPolicy) ValidateCreate(_ context.Context, r *AnnouncementPolicy) (admission.Warnings, error) {
+var _ admission.Validator[*nc.AnnouncementPolicy] = &AnnouncementPolicyCustomValidator{}
+
+func (*AnnouncementPolicyCustomValidator) ValidateCreate(_ context.Context, r *nc.AnnouncementPolicy) (admission.Warnings, error) {
 	announcementpolicylog.Info("validate create", "name", r.Name)
-	return nil, r.validateAnnouncementPolicy()
+	return nil, validateAnnouncementPolicy(r)
 }
 
-func (*AnnouncementPolicy) ValidateUpdate(_ context.Context, _, r *AnnouncementPolicy) (admission.Warnings, error) {
+func (*AnnouncementPolicyCustomValidator) ValidateUpdate(_ context.Context, _, r *nc.AnnouncementPolicy) (admission.Warnings, error) {
 	announcementpolicylog.Info("validate update", "name", r.Name)
-	return nil, r.validateAnnouncementPolicy()
+	return nil, validateAnnouncementPolicy(r)
 }
 
-func (*AnnouncementPolicy) ValidateDelete(_ context.Context, r *AnnouncementPolicy) (admission.Warnings, error) {
+func (*AnnouncementPolicyCustomValidator) ValidateDelete(_ context.Context, r *nc.AnnouncementPolicy) (admission.Warnings, error) {
 	announcementpolicylog.Info("validate delete", "name", r.Name)
 	return nil, nil
 }
 
-func (r *AnnouncementPolicy) validateAnnouncementPolicy() error {
+func validateAnnouncementPolicy(r *nc.AnnouncementPolicy) error {
 	if r.Spec.VRFRef == "" {
 		return fmt.Errorf("spec.vrfRef must not be empty")
 	}
@@ -310,8 +332,9 @@ func (r *AnnouncementPolicy) validateAnnouncementPolicy() error {
 // Destination webhook
 // ===========================================================================
 
-func (r *Destination) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupDestinationWebhookWithManager registers the Destination validating webhook with the manager.
+func SetupDestinationWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &nc.Destination{}).WithValidator(&DestinationCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building Destination webhook: %w", err)
 	}
 	return nil
@@ -319,24 +342,27 @@ func (r *Destination) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-destination,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=destinations,verbs=create;update,versions=v1alpha1,name=vdestination.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*Destination] = &Destination{}
+// DestinationCustomValidator validates Destination resources.
+type DestinationCustomValidator struct{}
 
-func (*Destination) ValidateCreate(_ context.Context, r *Destination) (admission.Warnings, error) {
+var _ admission.Validator[*nc.Destination] = &DestinationCustomValidator{}
+
+func (*DestinationCustomValidator) ValidateCreate(_ context.Context, r *nc.Destination) (admission.Warnings, error) {
 	destinationlog.Info("validate create", "name", r.Name)
-	return nil, r.validateDestination()
+	return nil, validateDestination(r)
 }
 
-func (*Destination) ValidateUpdate(_ context.Context, _, r *Destination) (admission.Warnings, error) {
+func (*DestinationCustomValidator) ValidateUpdate(_ context.Context, _, r *nc.Destination) (admission.Warnings, error) {
 	destinationlog.Info("validate update", "name", r.Name)
-	return nil, r.validateDestination()
+	return nil, validateDestination(r)
 }
 
-func (*Destination) ValidateDelete(_ context.Context, r *Destination) (admission.Warnings, error) {
+func (*DestinationCustomValidator) ValidateDelete(_ context.Context, r *nc.Destination) (admission.Warnings, error) {
 	destinationlog.Info("validate delete", "name", r.Name)
 	return nil, nil
 }
 
-func (r *Destination) validateDestination() error {
+func validateDestination(r *nc.Destination) error {
 	for i, p := range r.Spec.Prefixes {
 		if _, _, err := net.ParseCIDR(p); err != nil {
 			return fmt.Errorf("spec.prefixes[%d] is not a valid CIDR %q: %w", i, p, err)
@@ -361,8 +387,9 @@ func (r *Destination) validateDestination() error {
 // InterfaceConfig webhook
 // ===========================================================================
 
-func (r *InterfaceConfig) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupInterfaceConfigWebhookWithManager registers the InterfaceConfig validating webhook with the manager.
+func SetupInterfaceConfigWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &nc.InterfaceConfig{}).WithValidator(&InterfaceConfigCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building InterfaceConfig webhook: %w", err)
 	}
 	return nil
@@ -370,24 +397,27 @@ func (r *InterfaceConfig) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-interfaceconfig,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=interfaceconfigs,verbs=create;update,versions=v1alpha1,name=vinterfaceconfig.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*InterfaceConfig] = &InterfaceConfig{}
+// InterfaceConfigCustomValidator validates InterfaceConfig resources.
+type InterfaceConfigCustomValidator struct{}
 
-func (*InterfaceConfig) ValidateCreate(_ context.Context, r *InterfaceConfig) (admission.Warnings, error) {
+var _ admission.Validator[*nc.InterfaceConfig] = &InterfaceConfigCustomValidator{}
+
+func (*InterfaceConfigCustomValidator) ValidateCreate(_ context.Context, r *nc.InterfaceConfig) (admission.Warnings, error) {
 	interfaceconfiglog.Info("validate create", "name", r.Name)
-	return nil, r.validateInterfaceConfig()
+	return nil, validateInterfaceConfig(r)
 }
 
-func (*InterfaceConfig) ValidateUpdate(_ context.Context, _, r *InterfaceConfig) (admission.Warnings, error) {
+func (*InterfaceConfigCustomValidator) ValidateUpdate(_ context.Context, _, r *nc.InterfaceConfig) (admission.Warnings, error) {
 	interfaceconfiglog.Info("validate update", "name", r.Name)
-	return nil, r.validateInterfaceConfig()
+	return nil, validateInterfaceConfig(r)
 }
 
-func (*InterfaceConfig) ValidateDelete(_ context.Context, r *InterfaceConfig) (admission.Warnings, error) {
+func (*InterfaceConfigCustomValidator) ValidateDelete(_ context.Context, r *nc.InterfaceConfig) (admission.Warnings, error) {
 	interfaceconfiglog.Info("validate delete", "name", r.Name)
 	return nil, nil
 }
 
-func (r *InterfaceConfig) validateInterfaceConfig() error {
+func validateInterfaceConfig(r *nc.InterfaceConfig) error {
 	if len(r.Spec.Ethernets) == 0 && len(r.Spec.Bonds) == 0 {
 		return fmt.Errorf("at least one of spec.ethernets or spec.bonds must be provided")
 	}

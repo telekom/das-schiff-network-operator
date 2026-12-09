@@ -49,6 +49,8 @@ import (
 	intentctrl "github.com/telekom/das-schiff-network-operator/controllers/intent"
 	operator2 "github.com/telekom/das-schiff-network-operator/controllers/operator"
 	"github.com/telekom/das-schiff-network-operator/controllers/platform"
+	webhookv1alpha1 "github.com/telekom/das-schiff-network-operator/internal/webhook/v1alpha1"
+	ncwebhook "github.com/telekom/das-schiff-network-operator/internal/webhook/v1alpha1/network-connector"
 	intentreconciler "github.com/telekom/das-schiff-network-operator/pkg/reconciler/intent"
 	"github.com/telekom/das-schiff-network-operator/pkg/reconciler/operator"
 	"github.com/telekom/das-schiff-network-operator/pkg/utils"
@@ -307,44 +309,44 @@ func setupIntentReconciler(mgr manager.Manager, apiTimeout time.Duration, cfg *o
 		return fmt.Errorf("unable to create InterfaceConfig controller: %w", err)
 	}
 
-	if err = (&networkv1alpha1.VRFRouteConfiguration{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = webhookv1alpha1.SetupVRFRouteConfigurationWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for VRFRouteConfiguration: %w", err)
 	}
 
-	if err = (&networkconnector.Network{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = ncwebhook.SetupNetworkWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for Network: %w", err)
 	}
-	if err = (&networkconnector.VRF{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = ncwebhook.SetupVRFWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for VRF: %w", err)
 	}
-	if err = (&networkconnector.Layer2Attachment{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = ncwebhook.SetupLayer2AttachmentWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for Layer2Attachment: %w", err)
 	}
-	if err = (&networkconnector.Inbound{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = ncwebhook.SetupInboundWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for Inbound: %w", err)
 	}
-	if err = (&networkconnector.Outbound{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = ncwebhook.SetupOutboundWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for Outbound: %w", err)
 	}
-	if err = (&networkconnector.BGPPeering{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = ncwebhook.SetupBGPPeeringWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for BGPPeering: %w", err)
 	}
-	if err = (&networkconnector.Collector{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = ncwebhook.SetupCollectorWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for Collector: %w", err)
 	}
-	if err = (&networkconnector.Destination{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = ncwebhook.SetupDestinationWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for Destination: %w", err)
 	}
-	if err = (&networkconnector.TrafficMirror{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = ncwebhook.SetupTrafficMirrorWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for TrafficMirror: %w", err)
 	}
-	if err = (&networkconnector.PodNetwork{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = ncwebhook.SetupPodNetworkWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for PodNetwork: %w", err)
 	}
-	if err = (&networkconnector.AnnouncementPolicy{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = ncwebhook.SetupAnnouncementPolicyWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for AnnouncementPolicy: %w", err)
 	}
-	if err = (&networkconnector.InterfaceConfig{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = ncwebhook.SetupInterfaceConfigWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for InterfaceConfig: %w", err)
 	}
 
@@ -399,7 +401,7 @@ func setupLegacyReconcilers(mgr manager.Manager, apiTimeout time.Duration, cfg *
 		return fmt.Errorf("unable to create RoutingTable controller: %w", err)
 	}
 
-	if err = (&networkv1alpha1.VRFRouteConfiguration{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = webhookv1alpha1.SetupVRFRouteConfigurationWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for VRFRouteConfiguration: %w", err)
 	}
 
