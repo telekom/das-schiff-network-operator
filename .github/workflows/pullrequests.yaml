@@ -28,6 +28,12 @@ jobs:
         with:
           version: v2.8.0
           args: --timeout=10m
+      - name: golangci-lint (api module)
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.8.0
+          working-directory: api
+          args: --timeout=10m
 
   test:
     name: test
@@ -47,7 +53,7 @@ jobs:
         # and GHES environments may need to be updated before upgrading to v6.
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          files: cover.out
+          files: cover.out,api/cover.out
           fail_ci_if_error: false
 
   validate-generated:
@@ -60,6 +66,8 @@ jobs:
           go-version-file: go.mod
       - name: Install packages
         run: sudo apt-get update && sudo apt-get install -y llvm clang libbpf-dev gcc-multilib linux-headers-$(uname -r)
+      - name: ensure go.mod and go.sum are tidy (root and api modules)
+        run: go mod tidy -diff && go -C api mod tidy -diff
       - name: run code generators
         run: make generate
       - name: run manifest generators

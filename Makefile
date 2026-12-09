@@ -55,20 +55,24 @@ generate: controller-gen bpf-generate ## Generate code containing DeepCopy, Deep
 .PHONY: fmt
 fmt: ## Run go fmt against code.
 	go fmt ./...
+	go -C api fmt ./...
 
 GOLANGCI_LINT ?= golangci-lint
 
 .PHONY: lint
 lint: ## Run golangci-lint.
 	$(GOLANGCI_LINT) run ./...
+	cd api && $(GOLANGCI_LINT) run ./...
 
 .PHONY: vet
 vet: ## Run go vet against code.
 	go vet ./...
+	go -C api vet ./...
 
 .PHONY: test
 test: manifests generate fmt vet envtest ## Run tests.
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)" go test $(shell go list ./... 2>/dev/null | grep -v -e '/e2etests$$' -e /e2etests/tests -e /e2etests/config -e /e2e/ || true) -coverprofile cover.out
+	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)" go -C api test ./... -coverprofile cover.out
 
 ##@ Documentation
 
@@ -174,6 +178,25 @@ licenses-report: go-licenses
 	$(GO_LICENSES) save --save_path $(RELEASE_DIR)/licenses ./...
 	$(GO_LICENSES) report --template hack/licenses.md.tpl ./... > $(RELEASE_DIR)/licenses/licenses.md
 	(cd out/licenses && tar -czf ../licenses.tar.gz *)
+
+.PHONY: verify-api-require
+verify-api-require: ## Fail unless go.mod requires the api module at RELEASE_TAG.
+	@# The tag comes from the environment (make exports command-line variables), not
+	@# from recipe text, and must be SemVer. Only require directives count: awk compares
+	@# exact fields, so exclude/replace/retract entries cannot satisfy the pin.
+	@printf '%s\n' "$$RELEASE_TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$$' || \
+		{ echo "usage: make verify-api-require RELEASE_TAG=vX.Y.Z (a SemVer tag)" >&2; exit 1; }
+	@if ! awk -v m=github.com/telekom/das-schiff-network-operator/api -v v="$$RELEASE_TAG" ' \
+		{ sub(/\/\/.*/, ""); n = split($$0, f, " ") } \
+		n == 1 && f[1] == ")" { blk = ""; next } \
+		n == 2 && f[2] == "(" { blk = f[1]; next } \
+		blk == "require" && n == 2 && f[1] == m && f[2] == v { ok = 1 } \
+		blk == "" && n == 3 && f[1] == "require" && f[2] == m && f[3] == v { ok = 1 } \
+		END { exit !ok }' go.mod; then \
+		echo "go.mod must require github.com/telekom/das-schiff-network-operator/api $$RELEASE_TAG: consumers of the root module resolve the api module from that tag." >&2; \
+		echo "Run: go mod edit -require=github.com/telekom/das-schiff-network-operator/api@$$RELEASE_TAG" >&2; \
+		exit 1; \
+	fi
 
 ##@ Deployment
 

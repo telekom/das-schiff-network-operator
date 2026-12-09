@@ -5,6 +5,7 @@ FROM docker.io/library/golang:${GO_VERSION}-alpine AS builder
 WORKDIR /workspace
 COPY go.mod go.mod
 COPY go.sum go.sum
+COPY api/go.mod api/go.sum api/
 RUN go mod download
 
 COPY cmd/network-sync/main.go main.go

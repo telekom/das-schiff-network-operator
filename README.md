@@ -77,6 +77,24 @@ There are two possibilities to deploy the operator:
 WIP
 ```
 
+## Go API module
+
+The CRD Go types under `api/` are a separate module, so consumers don't inherit the operator's dependencies:
+
+```sh
+go get github.com/telekom/das-schiff-network-operator/api@vX.Y.Z
+```
+
+Each release tag `vX.Y.Z` is mirrored to `api/vX.Y.Z` by CI, starting with the first release that contains the module (until then, use `@main`). When you switch to it, upgrade or drop any requirement on the root module `github.com/telekom/das-schiff-network-operator` at a version that still contains `api/`, otherwise Go reports an ambiguous import.
+
+Maintainers:
+
+- `api/go.mod` declares the minimum versions the API types need and is maintained by hand. Dependabot only updates the root module, so run `go -C api mod tidy` after changing `api/`.
+- Inside this repository the root module uses the api module through `replace … => ./api`. Before tagging `vX.Y.Z`, pin the requirement to the release: `go mod edit -require=github.com/telekom/das-schiff-network-operator/api@vX.Y.Z`. The release workflow (`draft_release.yaml`) fails unless `go.mod` requires the api module at the pushed tag (`make verify-api-require RELEASE_TAG=vX.Y.Z`). It then creates `api/vX.Y.Z` on the same commit, and only after that publishes the draft release, the images and the versioned docs (`docs-release.yaml`).
+  - This applies to every `v*` tag, pre-releases (`-alpha`, `-beta`, `-rc`, …) included.
+  - The "Release Tags" ruleset protects every tag except `v*-alpha*`, `v*-beta*` and `v*-test*` against deletion and moves, with no bypass. That includes the `api/` twin of a pre-release tag. A pre-release tag can therefore no longer be re-pushed to another commit: its `api/` tag stays on the old commit, and the tag job fails on the SHA mismatch. Bump the suffix instead (`-alpha.2` instead of moving `-alpha.1`).
+  - A release tag pushed without the pin publishes nothing, but because the tag is protected, that version number is burned. Pin, then tag the next patch version.
+
 ## E2E CNI bootstrap
 
 Both E2E clusters wait for the Multus DaemonSet rollout before continuing.
