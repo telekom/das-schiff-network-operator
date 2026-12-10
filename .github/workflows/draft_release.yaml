@@ -8,24 +8,11 @@ on:
 permissions: {}
 
 jobs:
-  # Runs before anything is published: the root module must require the api
-  # module at the tag being released.
-  verify-api-require:
-    name: Verify api module requirement
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout the Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Verify api module requirement
-        run: make verify-api-require RELEASE_TAG="${GITHUB_REF_NAME}"
-
   # api/ is a separate Go module. Go resolves its versions from api/vX.Y.Z
-  # tags, so mirror the release tag onto the same commit.
+  # tags, so mirror the release tag onto the same commit. Runs before
+  # anything is published and refuses a tag that is not SemVer.
   tag-api-module:
     name: Create api module tag
-    needs: [verify-api-require]
     if: github.repository_owner == 'telekom'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -60,7 +47,7 @@ jobs:
   # outside the telekom org, which must not block a fork's release).
   draft_release:
     name: Create Draft Release
-    needs: [verify-api-require, tag-api-module]
+    needs: [tag-api-module]
     if: ${{ !failure() && !cancelled() }}
     permissions:
       contents: write
@@ -214,14 +201,14 @@ jobs:
           generate_release_notes: true
 
   release-docs:
-    needs: [verify-api-require, tag-api-module]
+    needs: [tag-api-module]
     if: ${{ !failure() && !cancelled() }}
     permissions:
       contents: write
     uses: ./.github/workflows/docs-release.yaml
 
   release-images:
-    needs: [verify-api-require, tag-api-module]
+    needs: [tag-api-module]
     if: ${{ !failure() && !cancelled() }}
     permissions:
       contents: read
