@@ -25,7 +25,11 @@ jobs:
           TAG: api/${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if ! [[ "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          # SemVer 2.0.0 without build metadata: no leading zeros in numeric
+          # identifiers, no empty pre-release identifiers. Go rejects anything else.
+          id='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          semver="^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-${id}(\.${id})*)?$"
+          if ! [[ "${GITHUB_REF_NAME}" =~ ${semver} ]]; then
             echo "::error::${GITHUB_REF_NAME} is not a semver release tag"
             exit 1
           fi
