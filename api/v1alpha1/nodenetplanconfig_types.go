@@ -19,7 +19,7 @@ package v1alpha1
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/telekom/das-schiff-network-operator/pkg/network/netplan"
+	"github.com/telekom/das-schiff-network-operator/api/netplan"
 )
 
 type NodeNetplanConfigSpec struct {
