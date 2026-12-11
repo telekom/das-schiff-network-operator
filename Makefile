@@ -55,20 +55,24 @@ generate: controller-gen bpf-generate ## Generate code containing DeepCopy, Deep
 .PHONY: fmt
 fmt: ## Run go fmt against code.
 	go fmt ./...
+	go -C api fmt ./...
 
 GOLANGCI_LINT ?= golangci-lint
 
 .PHONY: lint
 lint: ## Run golangci-lint.
 	$(GOLANGCI_LINT) run ./...
+	cd api && $(GOLANGCI_LINT) run ./...
 
 .PHONY: vet
 vet: ## Run go vet against code.
 	go vet ./...
+	go -C api vet ./...
 
 .PHONY: test
 test: manifests generate fmt vet envtest ## Run tests.
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)" go test $(shell go list ./... 2>/dev/null | grep -v -e '/e2etests$$' -e /e2etests/tests -e /e2etests/config -e /e2e/ || true) -coverprofile cover.out
+	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)" go -C api test ./... -coverprofile cover.out
 
 ##@ Documentation
 
