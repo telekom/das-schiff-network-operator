@@ -25,6 +25,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	nc "github.com/telekom/das-schiff-network-operator/api/v1alpha1/network-connector"
 )
 
 var (
@@ -33,9 +35,9 @@ var (
 	outboundlog = logf.Log.WithName("outbound-resource")
 )
 
-// SetupWebhookWithManager registers the Layer2Attachment webhook with the controller manager.
-func (r *Layer2Attachment) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupLayer2AttachmentWebhookWithManager registers the Layer2Attachment validating webhook with the manager.
+func SetupLayer2AttachmentWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &nc.Layer2Attachment{}).WithValidator(&Layer2AttachmentCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building Layer2Attachment webhook: %w", err)
 	}
 	return nil
@@ -43,16 +45,19 @@ func (r *Layer2Attachment) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-layer2attachment,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=layer2attachments,verbs=create;update,versions=v1alpha1,name=vlayer2attachment.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*Layer2Attachment] = &Layer2Attachment{}
+// Layer2AttachmentCustomValidator validates Layer2Attachment resources.
+type Layer2AttachmentCustomValidator struct{}
 
-func (*Layer2Attachment) ValidateCreate(_ context.Context, r *Layer2Attachment) (admission.Warnings, error) {
+var _ admission.Validator[*nc.Layer2Attachment] = &Layer2AttachmentCustomValidator{}
+
+func (*Layer2AttachmentCustomValidator) ValidateCreate(_ context.Context, r *nc.Layer2Attachment) (admission.Warnings, error) {
 	l2alog.Info("validate create", "name", r.Name)
-	return nil, r.validateLayer2Attachment()
+	return nil, validateLayer2Attachment(r)
 }
 
-func (*Layer2Attachment) ValidateUpdate(_ context.Context, old, r *Layer2Attachment) (admission.Warnings, error) {
+func (*Layer2AttachmentCustomValidator) ValidateUpdate(_ context.Context, old, r *nc.Layer2Attachment) (admission.Warnings, error) {
 	l2alog.Info("validate update", "name", r.Name)
-	if err := r.validateLayer2Attachment(); err != nil {
+	if err := validateLayer2Attachment(r); err != nil {
 		return nil, err
 	}
 	if old.Spec.InterfaceName != nil && (r.Spec.InterfaceName == nil || *r.Spec.InterfaceName != *old.Spec.InterfaceName) {
@@ -61,12 +66,12 @@ func (*Layer2Attachment) ValidateUpdate(_ context.Context, old, r *Layer2Attachm
 	return nil, nil
 }
 
-func (*Layer2Attachment) ValidateDelete(_ context.Context, r *Layer2Attachment) (admission.Warnings, error) {
+func (*Layer2AttachmentCustomValidator) ValidateDelete(_ context.Context, r *nc.Layer2Attachment) (admission.Warnings, error) {
 	l2alog.Info("validate delete", "name", r.Name)
 	return nil, nil
 }
 
-func (r *Layer2Attachment) validateLayer2Attachment() error {
+func validateLayer2Attachment(r *nc.Layer2Attachment) error {
 	if r.Spec.NetworkRef == "" {
 		return fmt.Errorf("spec.networkRef must not be empty")
 	}
@@ -79,9 +84,9 @@ func (r *Layer2Attachment) validateLayer2Attachment() error {
 	return nil
 }
 
-// SetupWebhookWithManager registers the Inbound webhook with the controller manager.
-func (r *Inbound) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupInboundWebhookWithManager registers the Inbound validating webhook with the manager.
+func SetupInboundWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &nc.Inbound{}).WithValidator(&InboundCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building Inbound webhook: %w", err)
 	}
 	return nil
@@ -89,24 +94,27 @@ func (r *Inbound) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-inbound,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=inbounds,verbs=create;update,versions=v1alpha1,name=vinbound.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*Inbound] = &Inbound{}
+// InboundCustomValidator validates Inbound resources.
+type InboundCustomValidator struct{}
 
-func (*Inbound) ValidateCreate(_ context.Context, r *Inbound) (admission.Warnings, error) {
+var _ admission.Validator[*nc.Inbound] = &InboundCustomValidator{}
+
+func (*InboundCustomValidator) ValidateCreate(_ context.Context, r *nc.Inbound) (admission.Warnings, error) {
 	inboundlog.Info("validate create", "name", r.Name)
-	return nil, r.validateInbound()
+	return nil, validateInbound(r)
 }
 
-func (*Inbound) ValidateUpdate(_ context.Context, _, r *Inbound) (admission.Warnings, error) {
+func (*InboundCustomValidator) ValidateUpdate(_ context.Context, _, r *nc.Inbound) (admission.Warnings, error) {
 	inboundlog.Info("validate update", "name", r.Name)
-	return nil, r.validateInbound()
+	return nil, validateInbound(r)
 }
 
-func (*Inbound) ValidateDelete(_ context.Context, r *Inbound) (admission.Warnings, error) {
+func (*InboundCustomValidator) ValidateDelete(_ context.Context, r *nc.Inbound) (admission.Warnings, error) {
 	inboundlog.Info("validate delete", "name", r.Name)
 	return nil, nil
 }
 
-func (r *Inbound) validateInbound() error {
+func validateInbound(r *nc.Inbound) error {
 	if r.Spec.NetworkRef == "" {
 		return fmt.Errorf("spec.networkRef must not be empty")
 	}
@@ -124,9 +132,9 @@ func (r *Inbound) validateInbound() error {
 	return nil
 }
 
-// SetupWebhookWithManager registers the Outbound webhook with the controller manager.
-func (r *Outbound) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupOutboundWebhookWithManager registers the Outbound validating webhook with the manager.
+func SetupOutboundWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &nc.Outbound{}).WithValidator(&OutboundCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building Outbound webhook: %w", err)
 	}
 	return nil
@@ -134,24 +142,27 @@ func (r *Outbound) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-outbound,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=outbounds,verbs=create;update,versions=v1alpha1,name=voutbound.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*Outbound] = &Outbound{}
+// OutboundCustomValidator validates Outbound resources.
+type OutboundCustomValidator struct{}
 
-func (*Outbound) ValidateCreate(_ context.Context, r *Outbound) (admission.Warnings, error) {
+var _ admission.Validator[*nc.Outbound] = &OutboundCustomValidator{}
+
+func (*OutboundCustomValidator) ValidateCreate(_ context.Context, r *nc.Outbound) (admission.Warnings, error) {
 	outboundlog.Info("validate create", "name", r.Name)
-	return nil, r.validateOutbound()
+	return nil, validateOutbound(r)
 }
 
-func (*Outbound) ValidateUpdate(_ context.Context, _, r *Outbound) (admission.Warnings, error) {
+func (*OutboundCustomValidator) ValidateUpdate(_ context.Context, _, r *nc.Outbound) (admission.Warnings, error) {
 	outboundlog.Info("validate update", "name", r.Name)
-	return nil, r.validateOutbound()
+	return nil, validateOutbound(r)
 }
 
-func (*Outbound) ValidateDelete(_ context.Context, r *Outbound) (admission.Warnings, error) {
+func (*OutboundCustomValidator) ValidateDelete(_ context.Context, r *nc.Outbound) (admission.Warnings, error) {
 	outboundlog.Info("validate delete", "name", r.Name)
 	return nil, nil
 }
 
-func (r *Outbound) validateOutbound() error {
+func validateOutbound(r *nc.Outbound) error {
 	if r.Spec.NetworkRef == "" {
 		return fmt.Errorf("spec.networkRef must not be empty")
 	}
@@ -169,7 +180,7 @@ func (r *Outbound) validateOutbound() error {
 	return nil
 }
 
-func validateAddressAllocation(a *AddressAllocation) error {
+func validateAddressAllocation(a *nc.AddressAllocation) error {
 	for _, v4 := range a.IPv4 {
 		ip, _, err := net.ParseCIDR(v4)
 		if err != nil {

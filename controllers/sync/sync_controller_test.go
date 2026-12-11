@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
 	nc "github.com/telekom/das-schiff-network-operator/api/v1alpha1/network-connector"
+	ncwebhook "github.com/telekom/das-schiff-network-operator/internal/webhook/v1alpha1/network-connector"
 )
 
 func testScheme() *runtime.Scheme {
@@ -265,7 +266,7 @@ func TestSyncIPAMPromotion(t *testing.T) {
 
 	// The promoted remote object must also pass the real admission webhook that
 	// rejected it in production.
-	if _, err := (&nc.Inbound{}).ValidateCreate(ctx, remoteInbound); err != nil {
+	if _, err := (&ncwebhook.InboundCustomValidator{}).ValidateCreate(ctx, remoteInbound); err != nil {
 		t.Errorf("promoted remote Inbound rejected by vinbound webhook: %v", err)
 	}
 }
@@ -304,7 +305,7 @@ func TestPromoteIPAMAddressesFormatsHostCIDR(t *testing.T) {
 	}
 
 	// The whole point: the promoted spec now passes admission validation.
-	if _, err := (&nc.Inbound{}).ValidateCreate(context.Background(), inbound); err != nil {
+	if _, err := (&ncwebhook.InboundCustomValidator{}).ValidateCreate(context.Background(), inbound); err != nil {
 		t.Errorf("promoted Inbound rejected by vinbound webhook: %v", err)
 	}
 }

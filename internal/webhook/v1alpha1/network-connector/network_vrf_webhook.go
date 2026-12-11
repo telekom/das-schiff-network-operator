@@ -27,7 +27,8 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	"github.com/telekom/das-schiff-network-operator/api/vrfname"
+	nc "github.com/telekom/das-schiff-network-operator/api/v1alpha1/network-connector"
+	"github.com/telekom/das-schiff-network-operator/pkg/vrfname"
 )
 
 var (
@@ -40,8 +41,9 @@ var (
 // Network webhook.
 // ---------------------------------------------------------------------------
 
-func (r *Network) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupNetworkWebhookWithManager registers the Network validating webhook with the manager.
+func SetupNetworkWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &nc.Network{}).WithValidator(&NetworkCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building Network webhook: %w", err)
 	}
 	return nil
@@ -49,24 +51,27 @@ func (r *Network) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-network,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=networks,verbs=create;update,versions=v1alpha1,name=vnetwork.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*Network] = &Network{}
+// NetworkCustomValidator validates Network resources.
+type NetworkCustomValidator struct{}
 
-func (*Network) ValidateCreate(_ context.Context, r *Network) (admission.Warnings, error) {
+var _ admission.Validator[*nc.Network] = &NetworkCustomValidator{}
+
+func (*NetworkCustomValidator) ValidateCreate(_ context.Context, r *nc.Network) (admission.Warnings, error) {
 	networklog.Info("validate create", "name", r.Name)
-	return nil, r.validateNetwork()
+	return nil, validateNetwork(r)
 }
 
-func (*Network) ValidateUpdate(_ context.Context, _, r *Network) (admission.Warnings, error) {
+func (*NetworkCustomValidator) ValidateUpdate(_ context.Context, _, r *nc.Network) (admission.Warnings, error) {
 	networklog.Info("validate update", "name", r.Name)
-	return nil, r.validateNetwork()
+	return nil, validateNetwork(r)
 }
 
-func (*Network) ValidateDelete(_ context.Context, r *Network) (admission.Warnings, error) {
+func (*NetworkCustomValidator) ValidateDelete(_ context.Context, r *nc.Network) (admission.Warnings, error) {
 	networklog.Info("validate delete", "name", r.Name)
 	return nil, nil
 }
 
-func (r *Network) validateNetwork() error {
+func validateNetwork(r *nc.Network) error {
 	if r.Spec.IPv4 == nil && r.Spec.IPv6 == nil && r.Spec.VLAN == nil {
 		return fmt.Errorf("at least one of ipv4, ipv6 or vlan must be set")
 	}
@@ -109,8 +114,9 @@ func (r *Network) validateNetwork() error {
 // VRF webhook.
 // ---------------------------------------------------------------------------
 
-func (r *VRF) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupVRFWebhookWithManager registers the VRF validating webhook with the manager.
+func SetupVRFWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &nc.VRF{}).WithValidator(&VRFCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building VRF webhook: %w", err)
 	}
 	return nil
@@ -118,24 +124,27 @@ func (r *VRF) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-vrf,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=vrfs,verbs=create;update,versions=v1alpha1,name=vvrf.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*VRF] = &VRF{}
+// VRFCustomValidator validates VRF resources.
+type VRFCustomValidator struct{}
 
-func (*VRF) ValidateCreate(_ context.Context, r *VRF) (admission.Warnings, error) {
+var _ admission.Validator[*nc.VRF] = &VRFCustomValidator{}
+
+func (*VRFCustomValidator) ValidateCreate(_ context.Context, r *nc.VRF) (admission.Warnings, error) {
 	vrflog.Info("validate create", "name", r.Name)
-	return nil, r.validateVRF()
+	return nil, validateVRF(r)
 }
 
-func (*VRF) ValidateUpdate(_ context.Context, _, r *VRF) (admission.Warnings, error) {
+func (*VRFCustomValidator) ValidateUpdate(_ context.Context, _, r *nc.VRF) (admission.Warnings, error) {
 	vrflog.Info("validate update", "name", r.Name)
-	return nil, r.validateVRF()
+	return nil, validateVRF(r)
 }
 
-func (*VRF) ValidateDelete(_ context.Context, r *VRF) (admission.Warnings, error) {
+func (*VRFCustomValidator) ValidateDelete(_ context.Context, r *nc.VRF) (admission.Warnings, error) {
 	vrflog.Info("validate delete", "name", r.Name)
 	return nil, nil
 }
 
-func (r *VRF) validateVRF() error {
+func validateVRF(r *nc.VRF) error {
 	if r.Spec.VRF == "" {
 		return fmt.Errorf("spec.vrf must not be empty")
 	}

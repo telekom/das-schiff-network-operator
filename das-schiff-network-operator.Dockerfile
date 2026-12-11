@@ -16,6 +16,7 @@ RUN go mod download
 COPY cmd/operator/main.go main.go
 COPY api/ api/
 COPY controllers/ controllers/
+COPY internal/ internal/
 COPY pkg/ pkg/
 
 # Build

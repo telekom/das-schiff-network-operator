@@ -8,6 +8,7 @@ on:
       - "api/**"
       - "cmd/**"
       - "controllers/**"
+      - "internal/**"
       - "pkg/**"
       - "config/**"
       - "e2e/**"
