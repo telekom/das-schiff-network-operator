@@ -1,6 +1,8 @@
 name: docs-release
 
 # Publish versioned documentation to GitHub Pages on every release tag.
+# Called by draft_release.yaml once the api/vX.Y.Z tag exists, so a tag
+# the api tag job rejects never publishes docs.
 # Uses mike to maintain one subpath per minor version (e.g. v0.5) plus a
 # "latest" alias. Patch/pre-release tags overwrite their minor track.
 #
@@ -8,20 +10,17 @@ name: docs-release
 # "Deploy from a branch" -> branch "gh-pages" / root.
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_call: {}
 
 permissions: {}
-
-concurrency:
-  group: docs-release
-  cancel-in-progress: false
 
 jobs:
   publish-docs:
     name: publish docs
     runs-on: ubuntu-latest
+    concurrency:
+      group: docs-release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:

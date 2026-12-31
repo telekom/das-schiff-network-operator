@@ -5,9 +5,55 @@ on:
     tags:
       - "v*"
 
+permissions: {}
+
 jobs:
+  # api/ is a separate Go module. Go resolves its versions from api/vX.Y.Z
+  # tags, so mirror the release tag onto the same commit. Runs before
+  # anything is published and refuses a tag that is not SemVer.
+  tag-api-module:
+    name: Create api module tag
+    if: github.repository_owner == 'telekom'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create api/${{ github.ref_name }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: api/${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # SemVer 2.0.0 without build metadata, major 0 or 1: no leading zeros in
+          # numeric identifiers, no empty pre-release identifiers, and no v2+ until
+          # api/go.mod adopts a /vN module path suffix.
+          id='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          semver="^v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-${id}(\.${id})*)?$"
+          if ! [[ "${GITHUB_REF_NAME}" =~ ${semver} ]]; then
+            echo "::error::${GITHUB_REF_NAME} is not a valid v0/v1 semver release tag for api/go.mod"
+            exit 1
+          fi
+          if ref=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" 2>/dev/null); then
+            sha=$(jq -r .object.sha <<<"${ref}")
+            if [ "$(jq -r .object.type <<<"${ref}")" = tag ]; then
+              sha=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${sha}" --jq .object.sha)
+            fi
+            if [ "${sha}" != "${GITHUB_SHA}" ]; then
+              echo "::error::${TAG} already exists at ${sha}, expected ${GITHUB_SHA}"
+              exit 1
+            fi
+            echo "${TAG} already exists"
+            exit 0
+          fi
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${GITHUB_SHA}"
+
+  # Publish only after the api module tag exists (tag-api-module is skipped
+  # outside the telekom org, which must not block a fork's release).
   draft_release:
     name: Create Draft Release
+    needs: [tag-api-module]
+    if: ${{ !failure() && !cancelled() }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -116,7 +162,7 @@ jobs:
         id: release-notes
         run: |
           # Get previous tag
-          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+          PREV_TAG=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^ 2>/dev/null || echo "")
           if [ -z "$PREV_TAG" ]; then
             echo "notes<<EOF" >> $GITHUB_OUTPUT
             git log --pretty=format:"* %s (%h)" >> $GITHUB_OUTPUT
@@ -159,7 +205,16 @@ jobs:
           body: ${{ steps.release-notes.outputs.notes }}
           generate_release_notes: true
 
+  release-docs:
+    needs: [tag-api-module]
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/docs-release.yaml
+
   release-images:
+    needs: [tag-api-module]
+    if: ${{ !failure() && !cancelled() }}
     permissions:
       contents: read
       packages: write

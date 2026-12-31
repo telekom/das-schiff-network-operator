@@ -1,0 +1,10 @@
+Copyright (c) 2020 Deutsche Telekom AG.
+
+The Go module in this directory (github.com/telekom/das-schiff-network-operator/api)
+is licensed under Apache License Version 2.0, see LICENSE.
+
+Contributors:
+-------------
+
+Christopher Dziomba [chdxD1], Deutsche Telekom AG
+Karsten Reincke [kreincke], Deutsche Telekom AG
