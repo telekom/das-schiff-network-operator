@@ -10,38 +10,21 @@ import (
 	"github.com/sirupsen/logrus"
 	"sigs.k8s.io/yaml"
 
+	apinetplan "github.com/telekom/das-schiff-network-operator/api/netplan"
 	"github.com/telekom/das-schiff-network-operator/pkg/helpers/diff"
 	"github.com/telekom/das-schiff-network-operator/pkg/helpers/maps"
 	"github.com/telekom/das-schiff-network-operator/pkg/helpers/merge"
 	"github.com/telekom/das-schiff-network-operator/pkg/network/net"
 )
 
-type RawDevice []byte
-
-// +kubebuilder:object:generate=true
-// +kubebuilder:validation:XPreserveUnknownFields
-type Device struct {
-	Raw RawDevice `json:"-"`
-}
-
-// +kubebuilder:object:generate=true
-type State struct {
-	Network NetworkState `json:"network"`
-}
-
-// +kubebuilder:object:generate=true
-type NetworkState struct {
-	Version   int               `json:"version,omitempty"`
-	Ethernets map[string]Device `json:"ethernets,omitempty"`
-	Modems    map[string]Device `json:"modems,omitempty"`
-	Wifis     map[string]Device `json:"wifis,omitempty"`
-	Bridges   map[string]Device `json:"bridges,omitempty"`
-	Bonds     map[string]Device `json:"bonds,omitempty"`
-	Tunnels   map[string]Device `json:"tunnels,omitempty"`
-	VLans     map[string]Device `json:"vlans,omitempty"`
-	VRFs      map[string]Device `json:"vrfs,omitempty"`
-	Dummies   map[string]Device `json:"dummy-devices,omitempty"`
-}
+// The netplan data types live in the api module so the CRD types do not depend
+// on this package; the aliases keep existing users of this package compiling.
+type (
+	RawDevice    = apinetplan.RawDevice
+	Device       = apinetplan.Device
+	State        = apinetplan.State
+	NetworkState = apinetplan.NetworkState
+)
 
 func NewEmptyState() State {
 	return State{
@@ -74,10 +57,10 @@ type StateDeviceIterator struct {
 	currentItem int
 }
 
-func (s *State) IsEmpty() bool {
+func IsEmpty(s *State) bool {
 	return cmp.Equal(s, NewEmptyState(), cmpopts.EquateEmpty())
 }
-func (s *State) DeviceIterator() StateDeviceIterator {
+func DeviceIterator(s *State) StateDeviceIterator {
 	items := make([]StateDeviceIteratorItem, 0)
 	add := func(t net.InterfaceType, n string, d Device) {
 		items = append(items, StateDeviceIteratorItem{Type: t, Name: n, Device: d})
@@ -136,107 +119,12 @@ func NewState(raw string) (State, error) {
 	}
 	return state, nil
 }
-func (s *State) Clone() State {
-	result, _ := NewState(s.YAML())
-	return result
-}
-func (s *State) YAML() string {
-	result, _ := yaml.Marshal(s)
-	return string(result)
-}
-
-// Simple stringer for State.
-func (s *State) String() string {
-	return s.YAML()
-}
-func (s *State) ContainsVirtualInterfaces() bool {
-	return len(s.Network.Bonds) > 0 || len(s.Network.Bridges) > 0
-}
-
-func (s *NetworkState) Equals(target *NetworkState) bool {
-	return s.Version == target.Version &&
-		maps.AreEqual(s.Ethernets, target.Ethernets) &&
-		maps.AreEqual(s.VLans, target.VLans) &&
-		maps.AreEqual(s.Bonds, target.Bonds) &&
-		maps.AreEqual(s.Bridges, target.Bridges)
-}
-
-func (s *State) Equals(target *State) bool {
-	return s.Network.Equals(&target.Network)
-}
-func (d *Device) Clear() {
-	d.Raw = nil
-}
-
-// This overrides the State type [1] so we can do a custom marshaling of
-// netplan yaml without the need to have golang code representing the
-// netplan schema.
-
-// [1] https://github.com/kubernetes/kube-openapi/tree/master/pkg/generators
-func (Device) OpenAPISchemaType() []string { return []string{"object"} }
-
-// We are using behind the scenes the golang encode/json so we need to return
-// json here for golang to work well, the upper yaml parser will convert it
-// to yaml making nmstate yaml transparent to kubernetes-nmstate.
-func (d Device) MarshalJSON() (output []byte, err error) {
-	if output, err = yaml.YAMLToJSON([]byte(d.Raw)); err != nil {
-		err = fmt.Errorf("failed to convert YAML to JSON: %w", err)
-	}
-	return //nolint:revive
-}
-
-// Bypass State parsing and directly store it as yaml string to later on
-// pass it to namestatectl using it as transparet data at kubernetes-nmstate.
-func (d *Device) UnmarshalJSON(b []byte) error {
-	output, err := yaml.JSONToYAML(b)
-	if err != nil {
-		return fmt.Errorf("faield to convert JSON to YAML: %w", err)
-	}
-	var outputMap map[string]interface{}
-	if err := yaml.Unmarshal(output, &outputMap); err != nil {
-		return fmt.Errorf("failed to unmarshal YAML: %w", err)
-	}
-	// Hack: fix for https://github.com/canonical/netplan/pull/329 (not in all versions)
-	// Deduplicate call is needed because of netplan duplicating items in string arrays.
-	if err := maps.Deduplicate(outputMap); err != nil {
-		return fmt.Errorf("failed to depduplicate map: %w", err)
-	}
-	if output, err = yaml.Marshal(outputMap); err != nil {
-		return fmt.Errorf("failed to marshal YAML: %w", err)
-	}
-
-	*d = Device{Raw: output}
-
-	return nil
-}
-
-// Simple stringer for State.
-func (d Device) String() string {
-	return string(d.Raw)
-}
-
-// EqualsIgnoringSorting compares 2 devices, not only by Raw string but also after unmarshal, ignoring string slice order. This is a hack to not detect differences in virtual devices where the interfaces may be in different order (netplan not always outputs the same order).
-func (d Device) EqualsIgnoringSorting(target Device) (bool, error) {
-	if d.String() == target.String() {
-		return true, nil
-	}
-	// Hack: fix for unpredictable order in netplan arrays.
-	var dMap, tMap interface{}
-	if err := yaml.Unmarshal(d.Raw, &dMap); err != nil {
-		return false, fmt.Errorf("failed to unmarshal destination YAML: %w", err)
-	}
-	if err := yaml.Unmarshal(target.Raw, &tMap); err != nil {
-		return false, fmt.Errorf("failed to unmarshal target YAML: %w", err)
-	}
-	return cmp.Equal(dMap, tMap, cmpopts.SortSlices(less)), nil
-}
-func less(a, b interface{}) bool {
-	if aT, ok := a.(string); ok {
-		if bT, ok := b.(string); ok {
-			return aT < bT
-		}
-	}
-	return false
+func Equals(s, target *State) bool {
+	return s.Network.Version == target.Network.Version &&
+		maps.AreEqual(s.Network.Ethernets, target.Network.Ethernets) &&
+		maps.AreEqual(s.Network.VLans, target.Network.VLans) &&
+		maps.AreEqual(s.Network.Bonds, target.Network.Bonds) &&
+		maps.AreEqual(s.Network.Bridges, target.Network.Bridges)
 }
 func SanitizeDeviceName(name string) string {
 	return strings.ReplaceAll(name, ".", "\\.")
@@ -267,7 +155,7 @@ func GetRemovedVirtualInterfaces(source, target *State) []net.Interface {
 	return result
 }
 
-func (d *Device) merge(d2 Device) error {
+func mergeDevice(d *Device, d2 Device) error {
 	var newRaw *bytes.Buffer
 	var err error
 	if newRaw, err = merge.YAML([][]byte{d.Raw, d2.Raw}, true); err != nil {
@@ -276,11 +164,11 @@ func (d *Device) merge(d2 Device) error {
 	d.Raw = newRaw.Bytes()
 	return nil
 }
-func (s *State) Merge(s2 *State) error {
+func Merge(s, s2 *State) error {
 	mergeDevices := func(sourceMap, targetMap map[string]Device) error {
 		for key, val := range targetMap {
 			if sourceVal, exist := sourceMap[key]; exist {
-				if err := sourceVal.merge(val); err != nil {
+				if err := mergeDevice(&sourceVal, val); err != nil {
 					return err
 				}
 				sourceMap[key] = sourceVal
@@ -309,7 +197,7 @@ func (s *State) Merge(s2 *State) error {
 	}
 	return nil
 }
-func (s *State) FindOverrides(s2 *State) (string, error) {
+func FindOverrides(s, s2 *State) (string, error) {
 	result, err := diff.FindYAMLOverrides([]byte(s.YAML()), []byte(s2.YAML()))
 	if err != nil {
 		return "", fmt.Errorf("failed to find YAML overrides: %w", err)

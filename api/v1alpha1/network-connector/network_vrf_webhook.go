@@ -27,7 +27,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	"github.com/telekom/das-schiff-network-operator/pkg/vrfname"
+	"github.com/telekom/das-schiff-network-operator/api/vrfname"
 )
 
 var (

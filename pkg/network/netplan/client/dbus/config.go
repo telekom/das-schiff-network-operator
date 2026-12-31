@@ -76,7 +76,7 @@ func (config *Config) Reset() netplan.Error {
 	// if current, err := config.Get(); err != nil {
 	// 	return err
 	// } else {
-	//   iter := current.DeviceIterator()
+	//   iter := netplan.DeviceIterator(current)
 	// 	for iter.HasNext() {
 	// 		item := iter.Next()
 	// 		item.Device.Clear()
@@ -174,7 +174,7 @@ func (config *Config) Set(state *netplan.State) netplan.Error {
 
 	for {
 		successfullPartialOperations := 0
-		iterator := state.DeviceIterator()
+		iterator := netplan.DeviceIterator(state)
 		errors = make([]netplan.Error, 0)
 		for iterator.HasNext() {
 			current := iterator.Next()
@@ -237,7 +237,7 @@ func (config *Config) Apply() netplan.Error {
 
 func (config *Config) IsSynced() bool {
 	newState, _ := config.Get()
-	return config.initialState.Equals(newState)
+	return netplan.Equals(config.initialState, newState)
 }
 func (*Client) Generate() netplan.Error {
 	return nil

@@ -95,7 +95,7 @@ func (config *Config) Set(state *netplan.State) netplan.Error {
 }
 func (config *Config) IsSynced() bool {
 	newState, _ := config.Get()
-	return config.initialState.Equals(newState)
+	return netplan.Equals(config.initialState, newState)
 }
 
 func (config *Config) Apply() (applyErr netplan.Error) {
@@ -156,7 +156,7 @@ func (config *Config) load() (*netplan.State, netplan.Error) {
 				return fmt.Errorf("failed to unmarshal JSON: %w", err)
 			}
 		}
-		return result.Merge(&partialState)
+		return netplan.Merge(&result, &partialState)
 	}); err != nil {
 		return nil, netplan.ParseError(err)
 	}

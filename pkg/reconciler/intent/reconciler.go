@@ -792,7 +792,7 @@ func (r *Reconciler) applyNetplanConfig(ctx context.Context, node *corev1.Node, 
 
 	if err == nil {
 		// Exists — check if update needed.
-		if existing.Spec.DesiredState.Equals(state) && hasIntentManagedNetplanLabel(existing) {
+		if netplan.Equals(&existing.Spec.DesiredState, state) && hasIntentManagedNetplanLabel(existing) {
 			return nil // no change
 		}
 

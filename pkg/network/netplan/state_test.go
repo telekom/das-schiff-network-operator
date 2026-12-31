@@ -123,7 +123,7 @@ network:
 `
 	s2, err := NewState(s2Yaml)
 	g.Expect(err).ToNot(HaveOccurred())
-	g.Expect(s1.Merge(&s2)).Should(Succeed())
+	g.Expect(Merge(&s1, &s2)).Should(Succeed())
 
 	expectedBondDeviceYaml := `
 interfaces:
@@ -175,7 +175,7 @@ network:
 `
 	s2, err := NewState(s2Yaml)
 	g.Expect(err).ToNot(HaveOccurred())
-	g.Expect(s1.Merge(&s2)).Should(Succeed())
+	g.Expect(Merge(&s1, &s2)).Should(Succeed())
 
 	expectedEthDeviceYaml := `
 mtu: 5
@@ -226,5 +226,5 @@ func TestStateEqual(t *testing.T) {
 			},
 		},
 	}
-	g.Expect(s1.Equals(s2)).To(BeFalse())
+	g.Expect(Equals(s1, s2)).To(BeFalse())
 }
