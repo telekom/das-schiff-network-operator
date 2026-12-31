@@ -18,6 +18,8 @@ package v1alpha1
 
 import (
 	"testing"
+
+	networkv1alpha1 "github.com/telekom/das-schiff-network-operator/api/v1alpha1"
 )
 
 func intPtr(i int) *int {
@@ -31,27 +33,27 @@ func strPtr(s string) *string {
 func TestValidateItems(t *testing.T) {
 	tests := []struct {
 		name    string
-		spec    VRFRouteConfigurationSpec
+		spec    networkv1alpha1.VRFRouteConfigurationSpec
 		wantErr bool
 	}{
 		{
 			name:    "neither community nor communities set",
-			spec:    VRFRouteConfigurationSpec{},
+			spec:    networkv1alpha1.VRFRouteConfigurationSpec{},
 			wantErr: false,
 		},
 		{
 			name:    "only deprecated community set",
-			spec:    VRFRouteConfigurationSpec{Community: strPtr("65000:1")},
+			spec:    networkv1alpha1.VRFRouteConfigurationSpec{Community: strPtr("65000:1")},
 			wantErr: false,
 		},
 		{
 			name:    "only communities set",
-			spec:    VRFRouteConfigurationSpec{Communities: []string{"65000:1", "65000:2"}},
+			spec:    networkv1alpha1.VRFRouteConfigurationSpec{Communities: []string{"65000:1", "65000:2"}},
 			wantErr: false,
 		},
 		{
 			name: "both community and communities set is rejected",
-			spec: VRFRouteConfigurationSpec{
+			spec: networkv1alpha1.VRFRouteConfigurationSpec{
 				Community:   strPtr("65000:1"),
 				Communities: []string{"65000:2"},
 			},
@@ -61,8 +63,8 @@ func TestValidateItems(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := &VRFRouteConfiguration{Spec: tt.spec}
-			err := r.validateItems()
+			r := &networkv1alpha1.VRFRouteConfiguration{Spec: tt.spec}
+			err := validateItems(r)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("validateItems() error = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -73,17 +75,17 @@ func TestValidateItems(t *testing.T) {
 func TestFindDuplicates(t *testing.T) {
 	tests := []struct {
 		name     string
-		items    []VrfRouteConfigurationPrefixItem
+		items    []networkv1alpha1.VrfRouteConfigurationPrefixItem
 		wantDups int
 	}{
 		{
 			name:     "no items",
-			items:    []VrfRouteConfigurationPrefixItem{},
+			items:    []networkv1alpha1.VrfRouteConfigurationPrefixItem{},
 			wantDups: 0,
 		},
 		{
 			name: "no duplicates - different CIDRs",
-			items: []VrfRouteConfigurationPrefixItem{
+			items: []networkv1alpha1.VrfRouteConfigurationPrefixItem{
 				{CIDR: "10.0.0.0/8", Action: "permit"},
 				{CIDR: "172.16.0.0/12", Action: "permit"},
 			},
@@ -91,7 +93,7 @@ func TestFindDuplicates(t *testing.T) {
 		},
 		{
 			name: "exact duplicates",
-			items: []VrfRouteConfigurationPrefixItem{
+			items: []networkv1alpha1.VrfRouteConfigurationPrefixItem{
 				{CIDR: "10.0.0.0/8", Action: "permit"},
 				{CIDR: "10.0.0.0/8", Action: "permit"},
 			},
@@ -99,7 +101,7 @@ func TestFindDuplicates(t *testing.T) {
 		},
 		{
 			name: "same CIDR different action - not duplicates",
-			items: []VrfRouteConfigurationPrefixItem{
+			items: []networkv1alpha1.VrfRouteConfigurationPrefixItem{
 				{CIDR: "::/0", Action: "deny"},
 				{CIDR: "::/0", Action: "permit", GE: intPtr(44), LE: intPtr(128)},
 			},
@@ -107,7 +109,7 @@ func TestFindDuplicates(t *testing.T) {
 		},
 		{
 			name: "same CIDR and action but different ge/le - not duplicates",
-			items: []VrfRouteConfigurationPrefixItem{
+			items: []networkv1alpha1.VrfRouteConfigurationPrefixItem{
 				{CIDR: "10.0.0.0/8", Action: "permit", LE: intPtr(32)},
 				{CIDR: "10.0.0.0/8", Action: "permit", GE: intPtr(16), LE: intPtr(24)},
 			},
@@ -115,7 +117,7 @@ func TestFindDuplicates(t *testing.T) {
 		},
 		{
 			name: "issue 154 - deny default route + permit with ge/le",
-			items: []VrfRouteConfigurationPrefixItem{
+			items: []networkv1alpha1.VrfRouteConfigurationPrefixItem{
 				{CIDR: "::/0", Action: "deny"},
 				{CIDR: "10.0.0.0/16", Action: "permit", LE: intPtr(32)},
 				{CIDR: "::/0", Action: "permit", GE: intPtr(44), LE: intPtr(128)},
@@ -124,7 +126,7 @@ func TestFindDuplicates(t *testing.T) {
 		},
 		{
 			name: "true duplicates with ge/le",
-			items: []VrfRouteConfigurationPrefixItem{
+			items: []networkv1alpha1.VrfRouteConfigurationPrefixItem{
 				{CIDR: "::/0", Action: "permit", GE: intPtr(44), LE: intPtr(128)},
 				{CIDR: "::/0", Action: "permit", GE: intPtr(44), LE: intPtr(128)},
 			},
@@ -145,17 +147,17 @@ func TestFindDuplicates(t *testing.T) {
 func TestValidateItemList(t *testing.T) {
 	tests := []struct {
 		name    string
-		items   []VrfRouteConfigurationPrefixItem
+		items   []networkv1alpha1.VrfRouteConfigurationPrefixItem
 		wantErr bool
 	}{
 		{
 			name:    "empty list is valid",
-			items:   []VrfRouteConfigurationPrefixItem{},
+			items:   []networkv1alpha1.VrfRouteConfigurationPrefixItem{},
 			wantErr: false,
 		},
 		{
 			name: "issue 154 scenario - same CIDR with different action/ge/le is valid",
-			items: []VrfRouteConfigurationPrefixItem{
+			items: []networkv1alpha1.VrfRouteConfigurationPrefixItem{
 				{CIDR: "::/0", Action: "deny", Seq: 1},
 				{CIDR: "10.0.0.0/16", Action: "permit", LE: intPtr(32), Seq: 2},
 				{CIDR: "::/0", Action: "permit", GE: intPtr(44), LE: intPtr(128), Seq: 3},
@@ -164,7 +166,7 @@ func TestValidateItemList(t *testing.T) {
 		},
 		{
 			name: "exact duplicate entries are rejected",
-			items: []VrfRouteConfigurationPrefixItem{
+			items: []networkv1alpha1.VrfRouteConfigurationPrefixItem{
 				{CIDR: "::/0", Action: "deny", Seq: 1},
 				{CIDR: "::/0", Action: "deny", Seq: 2},
 			},
@@ -172,7 +174,7 @@ func TestValidateItemList(t *testing.T) {
 		},
 		{
 			name: "duplicate seq is rejected",
-			items: []VrfRouteConfigurationPrefixItem{
+			items: []networkv1alpha1.VrfRouteConfigurationPrefixItem{
 				{CIDR: "10.0.0.0/8", Action: "permit", Seq: 1},
 				{CIDR: "172.16.0.0/12", Action: "permit", Seq: 1},
 			},
@@ -180,7 +182,7 @@ func TestValidateItemList(t *testing.T) {
 		},
 		{
 			name: "invalid CIDR is rejected",
-			items: []VrfRouteConfigurationPrefixItem{
+			items: []networkv1alpha1.VrfRouteConfigurationPrefixItem{
 				{CIDR: "not-a-cidr", Action: "permit", Seq: 1},
 			},
 			wantErr: true,

@@ -25,6 +25,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	networkv1alpha1 "github.com/telekom/das-schiff-network-operator/api/v1alpha1"
 )
 
 const geLen = 8
@@ -32,8 +34,9 @@ const geLen = 8
 // log is for logging in this package.
 var vrfrouteconfigurationlog = logf.Log.WithName("vrfrouteconfiguration-resource")
 
-func (r *VRFRouteConfiguration) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+// SetupVRFRouteConfigurationWebhookWithManager registers the VRFRouteConfiguration validating webhook with the manager.
+func SetupVRFRouteConfigurationWebhookWithManager(mgr ctrl.Manager) error {
+	if err := builder.WebhookManagedBy(mgr, &networkv1alpha1.VRFRouteConfiguration{}).WithValidator(&VRFRouteConfigurationCustomValidator{}).Complete(); err != nil {
 		return fmt.Errorf("error building webhook: %w", err)
 	}
 	return nil
@@ -45,13 +48,16 @@ func (r *VRFRouteConfiguration) SetupWebhookWithManager(mgr ctrl.Manager) error 
 // TODO(user): change verbs to "verbs=create;update;delete" if you want to enable deletion validation.
 //+kubebuilder:webhook:path=/validate-network-t-caas-telekom-com-v1alpha1-vrfrouteconfiguration,mutating=false,failurePolicy=fail,sideEffects=None,groups=network.t-caas.telekom.com,resources=vrfrouteconfigurations,verbs=create;update,versions=v1alpha1,name=vvrfrouteconfiguration.kb.io,admissionReviewVersions=v1
 
-var _ admission.Validator[*VRFRouteConfiguration] = &VRFRouteConfiguration{}
+// VRFRouteConfigurationCustomValidator validates VRFRouteConfiguration resources.
+type VRFRouteConfigurationCustomValidator struct{}
+
+var _ admission.Validator[*networkv1alpha1.VRFRouteConfiguration] = &VRFRouteConfigurationCustomValidator{}
 
 // ValidateCreate implements admission.Validator so a webhook will be registered for the type.
-func (*VRFRouteConfiguration) ValidateCreate(_ context.Context, r *VRFRouteConfiguration) (admission.Warnings, error) {
+func (*VRFRouteConfigurationCustomValidator) ValidateCreate(_ context.Context, r *networkv1alpha1.VRFRouteConfiguration) (admission.Warnings, error) {
 	vrfrouteconfigurationlog.Info("validate create", "name", r.Name)
 
-	err := r.validateItems()
+	err := validateItems(r)
 	if err != nil {
 		return nil, err
 	}
@@ -60,10 +66,10 @@ func (*VRFRouteConfiguration) ValidateCreate(_ context.Context, r *VRFRouteConfi
 }
 
 // ValidateUpdate implements admission.Validator so a webhook will be registered for the type.
-func (*VRFRouteConfiguration) ValidateUpdate(_ context.Context, _, r *VRFRouteConfiguration) (admission.Warnings, error) {
+func (*VRFRouteConfigurationCustomValidator) ValidateUpdate(_ context.Context, _, r *networkv1alpha1.VRFRouteConfiguration) (admission.Warnings, error) {
 	vrfrouteconfigurationlog.Info("validate update", "name", r.Name)
 
-	err := r.validateItems()
+	err := validateItems(r)
 	if err != nil {
 		return nil, err
 	}
@@ -72,14 +78,15 @@ func (*VRFRouteConfiguration) ValidateUpdate(_ context.Context, _, r *VRFRouteCo
 }
 
 // ValidateDelete implements admission.Validator so a webhook will be registered for the type.
-func (*VRFRouteConfiguration) ValidateDelete(_ context.Context, r *VRFRouteConfiguration) (admission.Warnings, error) {
+func (*VRFRouteConfigurationCustomValidator) ValidateDelete(_ context.Context, r *networkv1alpha1.VRFRouteConfiguration) (admission.Warnings, error) {
 	vrfrouteconfigurationlog.Info("validate delete", "name", r.Name)
 
 	// Deletion validation is intentionally permissive; no constraints are enforced on delete.
 	return nil, nil
 }
 
-func (r *VRFRouteConfiguration) validateItems() error {
+func validateItems(r *networkv1alpha1.VRFRouteConfiguration) error {
+	//nolint:staticcheck // SA1019: the webhook rejects the deprecated field combined with its replacement
 	if r.Spec.Community != nil && len(r.Spec.Communities) > 0 {
 		return fmt.Errorf("only one of 'community' (deprecated) or 'communities' may be set")
 	}
@@ -100,7 +107,7 @@ func (r *VRFRouteConfiguration) validateItems() error {
 	return nil
 }
 
-func findDuplicates(items []VrfRouteConfigurationPrefixItem) []string {
+func findDuplicates(items []networkv1alpha1.VrfRouteConfigurationPrefixItem) []string {
 	counter := map[string]int{}
 	for _, item := range items {
 		// Build a composite key from all fields that distinguish prefix-list entries.
@@ -126,7 +133,7 @@ func findDuplicates(items []VrfRouteConfigurationPrefixItem) []string {
 	return duplicates
 }
 
-func validateItemList(items []VrfRouteConfigurationPrefixItem) error {
+func validateItemList(items []networkv1alpha1.VrfRouteConfigurationPrefixItem) error {
 	duplicates := findDuplicates(items)
 	if len(duplicates) > 0 {
 		return fmt.Errorf("there are duplicated items in the VrfRouteConfiguration: %v", duplicates)
@@ -142,7 +149,7 @@ func validateItemList(items []VrfRouteConfigurationPrefixItem) error {
 			return fmt.Errorf("seq %d of list item index %d is already in use", seq, i)
 		}
 
-		err := item.validateItem()
+		err := validateItem(item)
 		if err != nil {
 			return fmt.Errorf("error validating configuration item: %w", err)
 		}
@@ -152,7 +159,7 @@ func validateItemList(items []VrfRouteConfigurationPrefixItem) error {
 	return nil
 }
 
-func (item VrfRouteConfigurationPrefixItem) validateItem() error {
+func validateItem(item networkv1alpha1.VrfRouteConfigurationPrefixItem) error {
 	ip, network, err := net.ParseCIDR(item.CIDR)
 	if err != nil {
 		return fmt.Errorf("error parsing CIDR %s: %w", item.CIDR, err)
