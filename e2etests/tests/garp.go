@@ -38,11 +38,10 @@ var _ = Describe("Gratuitous ARP neighbor creation", Label("garp"), func() {
 	BeforeEach(func() {
 		f = framework.Global
 		Expect(f).NotTo(BeNil())
+		ctx = context.Background() // before Skip: AfterEach also runs for a skipped spec
 		if f.IsIntentMode() {
 			Skip("legacy fixture only: the intent base config has no acceptGratuitousARP opt-in")
 		}
-		ctx = context.Background()
-
 		By("Creating test namespace")
 		Expect(f.CreateNamespace(ctx, ns)).To(Succeed())
 
