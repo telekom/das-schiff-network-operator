@@ -19,7 +19,9 @@ package cra
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
@@ -460,7 +462,7 @@ func writeTestFile(t *testing.T, name string, data []byte, mode os.FileMode) str
 func newTestClientKeyFile(t *testing.T, mode os.FileMode) (path string, publicKey ssh.PublicKey) {
 	t.Helper()
 
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatalf("generate client key: %v", err)
 	}
@@ -468,11 +470,11 @@ func newTestClientKeyFile(t *testing.T, mode os.FileMode) (path string, publicKe
 	if err != nil {
 		t.Fatalf("marshal client key: %v", err)
 	}
-	sshPub, err := ssh.NewPublicKey(pub)
+	sshPub, err := ssh.NewPublicKey(&priv.PublicKey)
 	if err != nil {
 		t.Fatalf("convert client key: %v", err)
 	}
-	return writeTestFile(t, "id_ed25519", pem.EncodeToMemory(block), mode), sshPub
+	return writeTestFile(t, "id_ecdsa", pem.EncodeToMemory(block), mode), sshPub
 }
 
 func TestNetconfOpen_KeyFileAuth(t *testing.T) {

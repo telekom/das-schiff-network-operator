@@ -45,7 +45,7 @@ spec:
             - name: CRA_USER
               value: admin
             - name: CRA_PRIVATE_KEY_FILE
-              value: /etc/cra/netconf/id_ed25519
+              value: /etc/cra/netconf/id_ecdsa
             - name: CRA_TIMEOUT
               value: 30s
             - name: CRA_KNOWN_HOSTS
@@ -94,8 +94,8 @@ spec:
             - mountPath: /etc/cra-host/known_hosts
               name: cra-known-hosts
               readOnly: true
-            - mountPath: /etc/cra/netconf
-              name: cra-netconf
+            - mountPath: /etc/cra/netconf/id_ecdsa
+              name: cra-netconf-key
               readOnly: true
             - mountPath: /opt/healthcheck/
               name: healthcheck-config
@@ -111,12 +111,12 @@ spec:
             type: File
           name: cra-known-hosts
         - hostPath:
-            path: /etc/cra/netconf
-            # DirectoryOrCreate: a node without the key directory starts the
-            # agent, which then exits with a clear error instead of the Pod
-            # hanging in ContainerCreating.
-            type: DirectoryOrCreate
-          name: cra-netconf
+            # Only the client key: the directory also holds the private host key
+            # of the router. "File" keeps the Pod in ContainerCreating on a node
+            # without the key; no type would create a directory at this path.
+            path: /etc/cra/netconf/id_ecdsa
+            type: File
+          name: cra-netconf-key
         - configMap:
             name: healthcheck-config
           name: healthcheck-config

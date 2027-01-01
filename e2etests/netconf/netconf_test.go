@@ -20,7 +20,8 @@ package netconf
 
 import (
 	"context"
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
@@ -144,7 +145,7 @@ func writeFile(t *testing.T, name string, data []byte) string {
 
 func newClientKeyFile(t *testing.T) (string, ssh.PublicKey) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,11 +153,11 @@ func newClientKeyFile(t *testing.T) (string, ssh.PublicKey) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sshPub, err := ssh.NewPublicKey(pub)
+	sshPub, err := ssh.NewPublicKey(&priv.PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return writeFile(t, "id_ed25519", pem.EncodeToMemory(block)), sshPub
+	return writeFile(t, "id_ecdsa", pem.EncodeToMemory(block)), sshPub
 }
 
 func open(t *testing.T, addr string, knownHostKey ssh.PublicKey, keyFile, passwordFile string) error {

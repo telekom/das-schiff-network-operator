@@ -30,18 +30,20 @@ Neither the key nor the password appears in a log line or error message.
 The agent reads the credential file once at start: after replacing the key or the
 password, restart the agent Pod.
 
-The default manifest (`config/agent-cra-vsr/agent.yaml`) mounts the host
-directory `/etc/cra/netconf` read-only at the same path and sets
-`CRA_PRIVATE_KEY_FILE=/etc/cra/netconf/id_ed25519`. Node provisioning must
-create that key pair and enrol the public key for the NETCONF user on the
-router; the agent does neither. (For T-CaaS this is a separate node-image task,
-and 6WIND has yet to confirm public-key authentication on VSR 3.12.) The volume
-uses `type: DirectoryOrCreate`, so a node without the directory starts the agent,
-which then exits with an error naming the missing key file.
+The default manifest (`config/agent-cra-vsr/agent.yaml`) mounts the host file
+`/etc/cra/netconf/id_ecdsa` read-only at the same path and sets
+`CRA_PRIVATE_KEY_FILE` to it. Node provisioning must create that key pair (ECDSA
+P-384) and enrol the public key for the NETCONF user on the router; the agent
+does neither. VSR 3.12 accepts such a key.
+
+The manifest mounts only this file, not the directory, because other files there
+can hold secrets that the agent does not need. The volume uses `type: File`: on a
+node without the key the Pod stays in `ContainerCreating`, and its event
+`hostPath type check failed` names the missing file.
 
 !!! warning "Breaking change"
     `CRA_PASSWORD` is no longer read and the default manifest expects
-    `/etc/cra/netconf/id_ed25519`. Roll out a release with this agent only after
+    `/etc/cra/netconf/id_ecdsa`. Roll out a release with this agent only after
     the nodes carry an enrolled key (or after switching to `CRA_PASSWORD_FILE`).
 
 ### Migrating from `CRA_PASSWORD`
@@ -49,12 +51,12 @@ which then exits with an error naming the missing key file.
 `CRA_PASSWORD` is no longer read. An agent that still has only `CRA_PASSWORD`
 set exits at start with an error that names `CRA_PASSWORD_FILE`. Choose one:
 
-- **Key authentication (default):** provide `/etc/cra/netconf/id_ed25519` on
+- **Key authentication (default):** provide `/etc/cra/netconf/id_ecdsa` on
   the node and enrol its public key for the NETCONF user on the router.
 - **Password authentication (opt-out for routers without key support):** write
   the password to a file with mode `0600` (or `0400`), e.g.
-  `/etc/cra/netconf/password`, and replace `CRA_PRIVATE_KEY_FILE` by
-  `CRA_PASSWORD_FILE` in the DaemonSet:
+  `/etc/cra/netconf/password`. In the DaemonSet, replace `CRA_PRIVATE_KEY_FILE`
+  by `CRA_PASSWORD_FILE` and mount the password file instead of the key:
 
   ```yaml
   - op: test # fails the build if the env order changed
@@ -65,6 +67,18 @@ set exits at start with an error that names `CRA_PASSWORD_FILE`. Choose one:
     value:
       name: CRA_PASSWORD_FILE
       value: /etc/cra/netconf/password
+  - op: test
+    path: /spec/template/spec/containers/0/volumeMounts/2/name
+    value: cra-netconf-key
+  - op: replace
+    path: /spec/template/spec/containers/0/volumeMounts/2/mountPath
+    value: /etc/cra/netconf/password
+  - op: test
+    path: /spec/template/spec/volumes/2/name
+    value: cra-netconf-key
+  - op: replace
+    path: /spec/template/spec/volumes/2/hostPath/path
+    value: /etc/cra/netconf/password
   ```
 
   When mounting the password from a Kubernetes Secret instead, set
