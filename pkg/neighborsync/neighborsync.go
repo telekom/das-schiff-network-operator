@@ -432,6 +432,7 @@ func (n *NeighborSync) replaceNeighborReachable(ifindex, family int, ip net.IP, 
 	// Only send gratuitous ARP/NA when the MAC actually changed to avoid
 	// infinite flooding loops through VXLAN (G-NA → remote BPF → G-NA → ...).
 	macChanged, exists := true, false
+	existingState := 0
 	_, rejectGARP := n.rejectGARPBridges.Load(bridgeIdx)
 	rejectGARP = rejectGARP && gratuitous
 	existingNeighs, err := n.nlOps.NeighList(bridgeIdx, family)
@@ -445,6 +446,7 @@ func (n *NeighborSync) replaceNeighborReachable(ifindex, family int, ip net.IP, 
 	for i := range existingNeighs {
 		if existingNeighs[i].IP.Equal(ip) {
 			exists = true
+			existingState = existingNeighs[i].State
 			if bytes.Equal(existingNeighs[i].HardwareAddr, hw) {
 				macChanged = false
 			}
@@ -454,13 +456,18 @@ func (n *NeighborSync) replaceNeighborReachable(ifindex, family int, ip net.IP, 
 
 	// Like the kernel with arp_accept=0: gratuitous ARP must not create an
 	// entry, and an existing entry it updates is only STALE, so it gets
-	// verified again. Unsolicited non-gratuitous ARP replies still create
-	// entries, because with anycast gateways the reply to another node's
-	// request arrives here unsolicited. That is looser than the kernel.
+	// verified again. Static entries (PERMANENT or NOARP) are never replaced.
+	// Unsolicited non-gratuitous ARP replies still create entries, because
+	// with anycast gateways the reply to another node's request arrives here
+	// unsolicited. That is looser than the kernel.
 	state := netlink.NUD_REACHABLE
 	if rejectGARP {
 		if !exists {
 			log.Printf("ignoring unknown neighbor %s on bridge %d: gratuitous ARP is not accepted", ip.String(), bridgeIdx)
+			return nil
+		}
+		if existingState&(netlink.NUD_PERMANENT|netlink.NUD_NOARP) != 0 {
+			log.Printf("ignoring gratuitous ARP for static neighbor %s on bridge %d", ip.String(), bridgeIdx)
 			return nil
 		}
 		state = netlink.NUD_STALE
