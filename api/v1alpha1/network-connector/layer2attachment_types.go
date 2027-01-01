@@ -109,7 +109,9 @@ type Layer2AttachmentSpec struct {
 	// attachment selects, for setups that move a virtual IP by gratuitous ARP,
 	// for example keepalived. When unset, the agent default applies: CRA-VSR
 	// rejects gratuitous ARP, CRA-FRR accepts it, and NWOP_L2_ACCEPT_GARP on the
-	// agent overrides both.
+	// agent overrides both. Creating an attachment with true, or changing it to
+	// true, requires membership in an administrator group (operator flag
+	// --garp-admin-groups, default system:masters).
 	// +optional
 	AcceptGratuitousARP *bool `json:"acceptGratuitousARP,omitempty"`
 

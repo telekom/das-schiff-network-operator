@@ -19,7 +19,19 @@ package networkconnector
 import (
 	"context"
 	"testing"
+
+	admissionv1 "k8s.io/api/admission/v1"
+	authenticationv1 "k8s.io/api/authentication/v1"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
+
+func admissionContextWithGroups(groups ...string) context.Context {
+	return admission.NewContextWithRequest(context.Background(), admission.Request{
+		AdmissionRequest: admissionv1.AdmissionRequest{
+			UserInfo: authenticationv1.UserInfo{Username: "user", Groups: groups},
+		},
+	})
+}
 
 // ---------------------------------------------------------------------------
 // Layer2Attachment – valid cases
@@ -70,6 +82,47 @@ func TestLayer2AttachmentValidateDelete_AlwaysSucceeds(t *testing.T) {
 	l2a := &Layer2Attachment{}
 	if _, err := l2a.ValidateDelete(context.Background(), l2a); err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestLayer2AttachmentAcceptGratuitousARPRequiresAdminGroup(t *testing.T) {
+	SetGratuitousARPAdminGroups([]string{DefaultGratuitousARPAdminGroup})
+	t.Cleanup(func() { SetGratuitousARPAdminGroups([]string{DefaultGratuitousARPAdminGroup}) })
+	accept := true
+	l2a := &Layer2Attachment{Spec: Layer2AttachmentSpec{NetworkRef: "net-1", AcceptGratuitousARP: &accept}}
+
+	if _, err := l2a.ValidateCreate(admissionContextWithGroups("team-editors"), l2a); err == nil {
+		t.Fatal("expected non-admin create with acceptGratuitousARP=true to be rejected")
+	}
+	if _, err := l2a.ValidateCreate(admissionContextWithGroups(DefaultGratuitousARPAdminGroup), l2a); err != nil {
+		t.Fatalf("admin create with acceptGratuitousARP=true failed: %v", err)
+	}
+	if _, err := l2a.ValidateCreate(context.Background(), l2a); err == nil {
+		t.Fatal("expected create without an admission request to be rejected")
+	}
+}
+
+func TestLayer2AttachmentAcceptGratuitousARPUpdateTransitionRequiresAdmin(t *testing.T) {
+	SetGratuitousARPAdminGroups([]string{"cluster-network-admins"})
+	t.Cleanup(func() { SetGratuitousARPAdminGroups([]string{DefaultGratuitousARPAdminGroup}) })
+	accept, reject := true, false
+
+	old := &Layer2Attachment{Spec: Layer2AttachmentSpec{NetworkRef: "net-1"}}
+	enabled := &Layer2Attachment{Spec: Layer2AttachmentSpec{NetworkRef: "net-1", AcceptGratuitousARP: &accept}}
+	if _, err := enabled.ValidateUpdate(admissionContextWithGroups("team-editors"), old, enabled); err == nil {
+		t.Fatal("expected non-admin enable of acceptGratuitousARP to be rejected")
+	}
+	if _, err := enabled.ValidateUpdate(admissionContextWithGroups("cluster-network-admins"), old, enabled); err != nil {
+		t.Fatalf("admin enable of acceptGratuitousARP failed: %v", err)
+	}
+
+	unchanged := &Layer2Attachment{Spec: Layer2AttachmentSpec{NetworkRef: "net-1", AcceptGratuitousARP: &accept}}
+	if _, err := unchanged.ValidateUpdate(admissionContextWithGroups("team-editors"), enabled, unchanged); err != nil {
+		t.Fatalf("unrelated update with unchanged acceptGratuitousARP should be allowed: %v", err)
+	}
+	disabled := &Layer2Attachment{Spec: Layer2AttachmentSpec{NetworkRef: "net-1", AcceptGratuitousARP: &reject}}
+	if _, err := disabled.ValidateUpdate(admissionContextWithGroups("team-editors"), enabled, disabled); err != nil {
+		t.Fatalf("disabling acceptGratuitousARP should be allowed for editors: %v", err)
 	}
 }
 

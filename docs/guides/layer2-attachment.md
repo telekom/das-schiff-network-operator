@@ -326,7 +326,14 @@ spec:
     3. The agent default: CRA-VSR rejects, CRA-FRR accepts.
 
     Setups that move a virtual IP by gratuitous ARP, for example keepalived, need
-    `acceptGratuitousARP: true` on CRA-VSR. The CRA-VSR default changes when the
+    `acceptGratuitousARP: true` on CRA-VSR. Because it changes the bridge policy
+    for every user of the segment, creating an attachment with
+    `acceptGratuitousARP: true` or changing it to `true` is rejected unless the
+    request comes from a member of an administrator group configured with the
+    operator flag `--garp-admin-groups` (default `system:masters`). Ordinary
+    `Layer2Attachment` write permissions alone are not enough; removing the
+    opt-in or updating unrelated fields does not require the admin group.
+    The CRA-VSR default changes when the
     new agent DaemonSet rolls out, not through a `NetworkConfigRevision` canary.
     When the agent starts with another gratuitous ARP policy (first start of
     this release, or a changed `NWOP_L2_ACCEPT_GARP`), it applies its unchanged

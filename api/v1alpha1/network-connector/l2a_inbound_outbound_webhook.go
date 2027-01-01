@@ -45,18 +45,31 @@ func (r *Layer2Attachment) SetupWebhookWithManager(mgr ctrl.Manager) error {
 
 var _ admission.Validator[*Layer2Attachment] = &Layer2Attachment{}
 
-func (*Layer2Attachment) ValidateCreate(_ context.Context, r *Layer2Attachment) (admission.Warnings, error) {
+func (*Layer2Attachment) ValidateCreate(ctx context.Context, r *Layer2Attachment) (admission.Warnings, error) {
 	l2alog.Info("validate create", "name", r.Name)
-	return nil, r.validateLayer2Attachment()
+	if err := r.validateLayer2Attachment(); err != nil {
+		return nil, err
+	}
+	if gratuitousARPRequested(r) {
+		if err := authorizeGratuitousARP(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
 }
 
-func (*Layer2Attachment) ValidateUpdate(_ context.Context, old, r *Layer2Attachment) (admission.Warnings, error) {
+func (*Layer2Attachment) ValidateUpdate(ctx context.Context, old, r *Layer2Attachment) (admission.Warnings, error) {
 	l2alog.Info("validate update", "name", r.Name)
 	if err := r.validateLayer2Attachment(); err != nil {
 		return nil, err
 	}
 	if old.Spec.InterfaceName != nil && (r.Spec.InterfaceName == nil || *r.Spec.InterfaceName != *old.Spec.InterfaceName) {
 		return nil, fmt.Errorf("spec.interfaceName is immutable once set")
+	}
+	if gratuitousARPRequested(r) && !gratuitousARPRequested(old) {
+		if err := authorizeGratuitousARP(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return nil, nil
 }
