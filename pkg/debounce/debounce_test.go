@@ -136,6 +136,37 @@ func TestErrorsRetryWithoutAnotherTrigger(t *testing.T) {
 	await(t, retried)
 }
 
+func TestDueTriggerReplacesRetryAfterError(t *testing.T) {
+	entered, followUp := make(chan struct{}), make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	d := NewDebouncer(func(ctx context.Context) error {
+		switch calls.Add(1) {
+		case 1:
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return errors.New("transient failure")
+		case 2:
+			close(followUp)
+		}
+		return nil
+	}, time.Millisecond, logr.Discard())
+	defer d.Stop()
+	d.Debounce(context.Background())
+	await(t, entered)
+	d.Debounce(context.Background())
+	time.Sleep(50 * time.Millisecond) // let the trigger come due while the callback runs
+	close(release)
+	await(t, followUp)
+	time.Sleep(50 * time.Millisecond) // a leftover retry would fire after 1ms
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("got %d callbacks, want the failed one and its follow-up", got)
+	}
+}
+
 func TestManagerLifetimeStopsWorker(t *testing.T) {
 	d := NewDebouncer(func(context.Context) error { return nil }, time.Hour, logr.Discard())
 	ctx, cancel := context.WithCancel(context.Background())

@@ -45,13 +45,19 @@ func (d *Debouncer) debounceRoutine(ctx context.Context) {
 		if shutdown {
 			return
 		}
+		var err error
 		if ctx.Err() == nil {
-			if err := d.function(ctx); err != nil && ctx.Err() == nil {
-				d.logger.Error(err, "error debouncing")
+			err = d.function(ctx)
+		}
+		// Done queues a trigger that came due during the callback. That
+		// follow-up already is the retry, so do not schedule a second one.
+		d.queue.Done(key)
+		if err != nil && ctx.Err() == nil {
+			d.logger.Error(err, "error debouncing")
+			if d.queue.Len() == 0 {
 				d.queue.AddAfter(key, d.debounceTime)
 			}
 		}
-		d.queue.Done(key)
 	}
 }
 
