@@ -194,7 +194,8 @@ func createCraManager() (*cra.Manager, error) {
 // verified. CRA_SSH_KNOWN_HOSTS points to an OpenSSH known_hosts file;
 // CRA_SSH_INSECURE_IGNORE_HOST_KEY=true explicitly disables verification.
 // Only if neither variable is present does verification stay disabled as in
-// previous releases. A warning is logged whenever verification is disabled.
+// previous releases. A warning is logged whenever verification is disabled, at
+// error level so that --zap-log-level=error does not hide it.
 func craHostKeyCallback() (ssh.HostKeyCallback, error) {
 	knownHosts, knownHostsSet := os.LookupEnv("CRA_SSH_KNOWN_HOSTS")
 	if knownHostsSet && knownHosts == "" {
@@ -214,7 +215,7 @@ func craHostKeyCallback() (ssh.HostKeyCallback, error) {
 		insecure = true
 	}
 	if insecure && !knownHostsSet {
-		setupLog.Info("WARNING: NETCONF SSH host keys are not verified; set CRA_SSH_KNOWN_HOSTS to enable verification")
+		setupLog.Error(nil, "WARNING: NETCONF SSH host keys are not verified; set CRA_SSH_KNOWN_HOSTS to enable verification")
 	}
 
 	callback, err := cra.HostKeyCallback(knownHosts, insecure)

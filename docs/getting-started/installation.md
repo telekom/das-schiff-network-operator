@@ -71,11 +71,11 @@ the CRA's SSH host key is set with environment variables on the
 | Variable | Effect |
 |----------|--------|
 | `CRA_SSH_KNOWN_HOSTS` | Path to an OpenSSH `known_hosts` file. The CRA host key must match an entry in it, or the connection is refused. Must not be empty if set. |
-| `CRA_SSH_INSECURE_IGNORE_HOST_KEY` | `true` disables host-key verification explicitly. Cannot be combined with `CRA_SSH_KNOWN_HOSTS`. |
+| `CRA_SSH_INSECURE_IGNORE_HOST_KEY` | `true` disables host-key verification explicitly and cannot be combined with `CRA_SSH_KNOWN_HOSTS`. `false` requires `CRA_SSH_KNOWN_HOSTS`. |
 
 If neither variable is set, the agent keeps the behaviour of earlier releases
 (no host-key verification). Whenever verification is disabled, the agent logs a
-warning at startup. The manifest in `config/agent-cra-vsr` sets
+warning at `error` level at startup. The manifest in `config/agent-cra-vsr` sets
 `CRA_SSH_INSECURE_IGNORE_HOST_KEY=true`, because the CRA host key is specific
 to each deployment and cannot be shipped with it.
 
