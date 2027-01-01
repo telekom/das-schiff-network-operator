@@ -567,6 +567,13 @@ func applyConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Before anything changes, so that a rejected request leaves the node as it was.
+	if err := nlManager.CheckGratuitousARPPolicy(&craConfiguration.NetlinkConfiguration); err != nil {
+		log.Print(logSanitizer.Replace(fmt.Sprintf("Failed to check the gratuitous ARP policy: %v", err)))
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
 	if err := writeFRRConfig(craConfiguration.FRRConfiguration); err != nil {
 		log.Print(logSanitizer.Replace(fmt.Sprintf("Failed to write FRR config: %v", err)))
 		http.Error(w, err.Error(), http.StatusInternalServerError)

@@ -222,8 +222,9 @@ spec:
     restart its pod after the CRA upgrade to apply the configuration again.
 
     On CRA-FRR, rejecting needs `net.ipv4.conf.all.arp_accept=0` in the network
-    namespace of the CRA. Otherwise the apply fails, because the kernel uses the
-    larger of the global and the bridge value.
+    namespace of the CRA. Otherwise the CRA refuses the configuration without
+    changing anything, because the kernel uses the larger of the global and the
+    bridge value.
 
     Limit on CRA-FRR: rejecting covers only gratuitous ARP, where the sender and
     target address are the same. Neighbour sync still learns from an unsolicited

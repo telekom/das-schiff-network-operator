@@ -32,13 +32,23 @@ func TestConfigureBridgeArpAccept(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, tt.want, string(got), tt.name)
 	}
+}
 
-	// A global arp_accept would override a rejecting bridge.
+func TestCheckGratuitousARPPolicy(t *testing.T) {
+	old := procSysNetPath
+	procSysNetPath = t.TempDir()
+	t.Cleanup(func() { procSysNetPath = old })
 	all := filepath.Join(procSysNetPath, "ipv4", "conf", "all")
 	require.NoError(t, os.MkdirAll(all, 0o755))
+
+	accept, reject := true, false
+	accepting := &NetlinkConfiguration{Layer2s: []Layer2Information{{VlanID: 501}, {VlanID: 502, AcceptGratuitousARP: &accept}}}
+	rejecting := &NetlinkConfiguration{Layer2s: []Layer2Information{{VlanID: 501}, {VlanID: 502, AcceptGratuitousARP: &reject}}}
+
 	require.NoError(t, os.WriteFile(filepath.Join(all, "arp_accept"), []byte("1\n"), 0o600))
-	require.ErrorContains(t, (&Manager{}).configureBridge("l2.501", &reject), "net.ipv4.conf.all.arp_accept is 1")
-	require.NoError(t, (&Manager{}).configureBridge("l2.501", &accept))
+	require.NoError(t, (&Manager{}).CheckGratuitousARPPolicy(accepting))
+	require.ErrorContains(t, (&Manager{}).CheckGratuitousARPPolicy(rejecting), "VLAN 502: net.ipv4.conf.all.arp_accept is 1")
+
 	require.NoError(t, os.WriteFile(filepath.Join(all, "arp_accept"), []byte("0\n"), 0o600))
-	require.NoError(t, (&Manager{}).configureBridge("l2.501", &reject))
+	require.NoError(t, (&Manager{}).CheckGratuitousARPPolicy(rejecting))
 }

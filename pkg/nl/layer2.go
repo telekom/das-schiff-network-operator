@@ -487,6 +487,27 @@ func (n *Manager) isL2VNIreattachRequired(current, desired *Layer2Information) (
 	return shouldReattachL2VNI, nil
 }
 
+// CheckGratuitousARPPolicy returns an error if cfg rejects gratuitous ARP on a
+// bridge while net.ipv4.conf.all.arp_accept is set: the kernel uses the larger
+// of both values. Call it before the configuration changes anything.
+func (*Manager) CheckGratuitousARPPolicy(cfg *NetlinkConfiguration) error {
+	for i := range cfg.Layer2s {
+		l2 := &cfg.Layer2s[i]
+		if l2.AcceptGratuitousARP == nil || *l2.AcceptGratuitousARP {
+			continue
+		}
+		all, err := os.ReadFile(procSysNetPath + "/ipv4/conf/all/arp_accept")
+		if err != nil {
+			return fmt.Errorf("error reading net.ipv4.conf.all.arp_accept: %w", err)
+		}
+		if v := strings.TrimSpace(string(all)); v != "0" {
+			return fmt.Errorf("cannot reject gratuitous ARP on VLAN %d: net.ipv4.conf.all.arp_accept is %s and overrides the bridge, set it to 0", l2.VlanID, v)
+		}
+		return nil // the global value is the same for every bridge
+	}
+	return nil
+}
+
 func (*Manager) configureBridge(intfName string, acceptGARP *bool) error {
 	safe, err := sanitizeIntfName(intfName)
 	if err != nil {
@@ -497,14 +518,6 @@ func (*Manager) configureBridge(intfName string, acceptGARP *bool) error {
 	arpAccept := "1"
 	if acceptGARP != nil && !*acceptGARP {
 		arpAccept = "0"
-		// The kernel uses the larger of the "all" and the interface value.
-		all, err := os.ReadFile(procSysNetPath + "/ipv4/conf/all/arp_accept")
-		if err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("error reading net.ipv4.conf.all.arp_accept: %w", err)
-		}
-		if v := strings.TrimSpace(string(all)); v != "" && v != "0" {
-			return fmt.Errorf("cannot reject gratuitous ARP on %s: net.ipv4.conf.all.arp_accept is %s and overrides the interface, set it to 0", safe, v)
-		}
 	}
 	if err := os.WriteFile(fmt.Sprintf("%s/ipv4/conf/%s/arp_accept", procSysNetPath, safe), []byte(arpAccept), neighFilePermissions); err != nil {
 		return fmt.Errorf("error setting arp_accept = %s for interface: %w", arpAccept, err)
