@@ -45,7 +45,7 @@ drops the debug lines and makes the output machine-readable.
 
 In the `json` format each line has the keys `level`, `ts`, `logger` (the
 logger name, for example `setup`, `frr-cra`, `neighborsync`, `logrus`,
-`klog` or `stdlib`), `caller` (development profile only), `msg`, `error` (error lines) and
+`klog` or `stdlib`), `msg`, `error` (error lines) and
 the structured fields listed in the catalogue. The `console` format writes the
 same content as tab-separated text; its layout is not stable. The production
 profile samples: per message and level, the first 100 lines per second are
@@ -96,7 +96,7 @@ the whole process and changing it restarts the pods.
 | `error` | A reconcile, a request to the CRA, a netlink, FRR, netplan or D-Bus operation, or a Kubernetes API call failed; the binary retries or reports the failure upwards. Startup failures are logged at `error` before the binary exits with status 1. | always on |
 | `info` | Lifecycle and state changes: startup and configuration, controller and manager start, leader election, applied node configurations, created and deleted VRFs, Layer2s and policy rules, FRR reloads, health check transitions, webhook validations, conditions handled without failing (for example an unsupported address type, or a timeout waiting for L3VNIs). logrus `warn` lines are logged at `info`. | production |
 | `debug` (`V(1)`) | Per-event detail with high volume: every kernel neighbour update and BPF neighbour event (`frr-cra`), BPF program attachment, intent finalizer changes, sync progress, and controller-runtime's own `V(1)` lines. | troubleshooting |
-| `V(2)`, `V(3)` | logrus `debug` lines (`V(2)`: netplan D-Bus apply steps, the netplan paths being set, network link lookups) and logrus `trace` lines (`V(3)`), plus some controller-runtime and client-go lines. Enable with `--zap-log-level=2` or `3`. They stay hidden at the default level, as they were with logrus' default `info` level. The netplan settings values are not logged because they can contain secrets such as WireGuard private keys. | deep debugging |
+| `V(2)`, `V(3)` | logrus `debug` lines (`V(2)`: netplan D-Bus apply steps, the netplan paths being set, network link lookups) and logrus `trace` lines (`V(3)`), plus some controller-runtime lines. Enable with `--zap-log-level=2` or `3`. They stay hidden at the default level, as they were with logrus' default `info` level. The netplan settings values are not logged because they can contain secrets such as WireGuard private keys. | deep debugging |
 
 Per binary, the [message counts](#messages-per-binary) show how many distinct
 messages each level can produce, and the
