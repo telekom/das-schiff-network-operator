@@ -54,7 +54,9 @@ const (
 // ConfigApplier is an interface for applying network configuration.
 // Each agent implements this interface with its own logic.
 type ConfigApplier interface {
-	// ApplyConfig applies the network configuration.
+	// ApplyConfig applies the network configuration. If the agent has an
+	// AppliedStateID, the AppliedStateAnnotation of cfg holds the one to render
+	// with: the current ID, or for a restore the ID cfg was applied with.
 	ApplyConfig(ctx context.Context, cfg *v1alpha1.NodeNetworkConfig) error
 }
 
@@ -225,15 +227,21 @@ func configAttempted(cfg *v1alpha1.NodeNetworkConfig) bool {
 		(cfg.Spec.ConfigHash == "" || cfg.Spec.ConfigHash == cfg.Status.LastAppliedConfigHash)
 }
 
+// withAppliedState returns cfg marked with the current AppliedStateID.
+func (r *NodeNetworkConfigReconciler) withAppliedState(cfg *v1alpha1.NodeNetworkConfig) *v1alpha1.NodeNetworkConfig {
+	if r.appliedStateID == "" {
+		return cfg
+	}
+	cfg = cfg.DeepCopy()
+	metav1.SetMetaDataAnnotation(&cfg.ObjectMeta, AppliedStateAnnotation, r.appliedStateID)
+	return cfg
+}
+
 func (r *NodeNetworkConfigReconciler) storeConfig(
 	cfg *v1alpha1.NodeNetworkConfig,
 	path string,
 ) error {
-	if r.appliedStateID != "" {
-		cfg = cfg.DeepCopy()
-		metav1.SetMetaDataAnnotation(&cfg.ObjectMeta, AppliedStateAnnotation, r.appliedStateID)
-	}
-	r.NodeNetworkConfig = cfg
+	r.NodeNetworkConfig = r.withAppliedState(cfg)
 
 	// save working NodeNetworkConfig
 	c, err := json.MarshalIndent(*r.NodeNetworkConfig, "", " ")
@@ -352,7 +360,7 @@ func (r *NodeNetworkConfigReconciler) processConfig(
 	}
 
 	// reconcile NodeNetworkConfig
-	if err := r.doReconciliation(ctx, cfg); err != nil {
+	if err := r.doReconciliation(ctx, r.withAppliedState(cfg)); err != nil {
 		reconcileErrMsg := err.Error()
 		// if reconciliation failed set NodeNetworkConfig's status as invalid
 		if r.restoreOnReconcileFailure {

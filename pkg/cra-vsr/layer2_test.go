@@ -39,31 +39,9 @@ func renderAcceptGARP(t *testing.T, accept bool) string {
 	return *stack.IPv4.AcceptARP
 }
 
-func TestLayer2AcceptGratuitousARP(t *testing.T) {
-	for _, tt := range []struct {
-		name   string
-		accept bool
-		env    string
-		want   string
-	}{
-		{name: "default rejects", want: "never"},
-		{name: "network opts in", accept: true, want: "always"},
-		{name: "variable restores old default", env: "always", want: "always"},
-		{name: "variable rejects", env: "never", want: "never"},
-		{name: "network opt-in beats variable", accept: true, env: "never", want: "always"},
-		{name: "unknown variable value keeps default", env: "true", want: "never"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("NWOP_L2_ACCEPT_GARP", tt.env)
-			require.Equal(t, tt.want, renderAcceptGARP(t, tt.accept))
-		})
-	}
-}
-
 // The leaf is always rendered, so the merge edit in ApplyConfiguration
 // overwrites a bridge that a previous reconcile set to "always".
-func TestLayer2AcceptGratuitousARPReconcile(t *testing.T) {
-	t.Setenv("NWOP_L2_ACCEPT_GARP", "")
+func TestLayer2AcceptGratuitousARP(t *testing.T) {
 	require.Equal(t, "always", renderAcceptGARP(t, true))
 	require.Equal(t, "never", renderAcceptGARP(t, false))
 }

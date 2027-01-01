@@ -54,7 +54,7 @@ func (a *CRAFRRConfigApplier) convertNodeConfigToNetlink(nodeCfg *v1alpha1.NodeN
 			AnycastMAC:          new(string),
 			DisableSegmentation: layer2.DisableSegmentation,
 			// nil keeps the CRA-FRR default (accept), see nl.Layer2Information.
-			AcceptGratuitousARP: garp.Resolve(layer2.AcceptGratuitousARP, a.logger),
+			AcceptGratuitousARP: garp.Resolve(layer2.AcceptGratuitousARP, nodeCfg.Annotations[common.AppliedStateAnnotation], a.logger),
 		}
 
 		if layer2.IRB != nil {

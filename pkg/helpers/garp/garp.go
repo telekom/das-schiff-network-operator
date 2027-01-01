@@ -3,6 +3,7 @@ package garp
 
 import (
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/go-logr/logr"
@@ -29,25 +30,32 @@ func AppliedStateID() string {
 }
 
 // Resolve returns the setting for one bridge. A network that opts in always
-// accepts; otherwise Env decides. nil means Env is unset (or unknown, which is
-// logged once) and the agent default applies.
-func Resolve(networkOptIn bool, logger logr.Logger) *bool {
+// accepts; otherwise the override in appliedStateID decides, which is the
+// AppliedStateID of the configuration to render. It is not read from Env here,
+// so that a restored configuration keeps the override it was applied with.
+// An ID without an override belongs to a release that always accepted.
+// nil means no override, and the agent default applies.
+func Resolve(networkOptIn bool, appliedStateID string, logger logr.Logger) *bool {
+	warnOnce.Do(func() {
+		if v := os.Getenv(Env); v != "" && v != "always" && v != "never" {
+			logger.Info("WARNING: ignoring unknown value, using the agent default",
+				"variable", Env, "value", v, "allowed", "always, never")
+		}
+	})
+
 	accept, reject := true, false
 	if networkOptIn {
 		return &accept
 	}
-	switch v := os.Getenv(Env); v {
-	case "always":
-		return &accept
-	case "never":
-		return &reject
-	case "":
-		return nil
-	default:
-		warnOnce.Do(func() {
-			logger.Info("WARNING: ignoring unknown value, using the agent default",
-				"variable", Env, "value", v, "allowed", "always, never")
-		})
-		return nil
+	for _, field := range strings.Fields(appliedStateID) {
+		switch field {
+		case Env + "=always":
+			return &accept
+		case Env + "=never":
+			return &reject
+		case Env + "=":
+			return nil
+		}
 	}
+	return &accept
 }

@@ -37,7 +37,18 @@ func TestResolve(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv(Env, tt.env)
-			require.Equal(t, tt.want, Resolve(tt.optIn, logr.Discard()))
+			// Other parts of an agent's ID do not matter.
+			require.Equal(t, tt.want, Resolve(tt.optIn, AppliedStateID()+" other/v1", logr.Discard()))
 		})
 	}
+}
+
+func TestResolveUsesAppliedState(t *testing.T) {
+	yes, no := true, false
+	t.Setenv(Env, "always")
+	applied := AppliedStateID()
+	t.Setenv(Env, "never")
+	require.Equal(t, &yes, Resolve(false, applied, logr.Discard()))
+	require.Equal(t, &no, Resolve(false, AppliedStateID(), logr.Discard()))
+	require.Equal(t, &yes, Resolve(false, "", logr.Discard()), "releases without an ID accepted")
 }

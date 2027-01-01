@@ -22,7 +22,6 @@ import (
 	"strconv"
 
 	"github.com/telekom/das-schiff-network-operator/api/v1alpha1"
-	"github.com/telekom/das-schiff-network-operator/pkg/helpers/garp"
 	"github.com/telekom/das-schiff-network-operator/pkg/helpers/types"
 )
 
@@ -109,9 +108,9 @@ func (l *Layer2) setupBridge(info *InfoL2, intfs *Interfaces) *Bridge {
 	}
 	br.NetworkStack.IPv6.AcceptDuplicateAD = types.ToPtr("never")
 
-	// CRA-VSR rejects gratuitous ARP unless the network or NWOP_L2_ACCEPT_GARP asks for it.
+	// The agent has already applied NWOP_L2_ACCEPT_GARP to the setting of the network.
 	acceptGARP := "never"
-	if accept := garp.Resolve(info.acceptGARP, l.mgr.logger); accept != nil && *accept {
+	if info.acceptGARP {
 		acceptGARP = "always"
 	}
 	br.NetworkStack.IPv4 = &NetworkStackV4{

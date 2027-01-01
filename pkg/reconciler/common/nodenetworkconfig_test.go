@@ -467,6 +467,48 @@ var _ = Describe("NodeNetworkConfigReconciler", func() {
 			Expect(err).ToNot(HaveOccurred())
 		})
 
+		for name, applyFails := range map[string]bool{"apply": true, "health check": false} {
+			It("restores the saved config with its own ID when the "+name+" fails after a policy change", func() {
+				cfg := createTestNodeNetworkConfig("1")
+				// The ID on the cluster object must not count.
+				cfg.Annotations = map[string]string{AppliedStateAnnotation: "policy/foreign"}
+				cfg.Status.ConfigStatus = operator.StatusProvisioned
+				fakeClient = fake.NewClientBuilder().
+					WithScheme(scheme).
+					WithRuntimeObjects(cfg).
+					WithStatusSubresource(cfg).
+					Build()
+
+				r := newMockReconciler(mockCtrl, fakeClient, configPath, ReconcilerOptions{
+					AppliedStateID: "policy/v1", RestoreOnReconcileFailure: applyFails,
+				})
+				Expect(r.storeConfig(createTestNodeNetworkConfig("1"), configPath)).To(Succeed())
+				r.appliedStateID = "policy/v2"
+
+				var applied []string
+				r.mockApplier.EXPECT().ApplyConfig(gomock.Any(), gomock.Any()).DoAndReturn(
+					func(_ context.Context, c *v1alpha1.NodeNetworkConfig) error {
+						applied = append(applied, c.Annotations[AppliedStateAnnotation])
+						if applyFails && len(applied) == 1 {
+							return errors.New("apply failed")
+						}
+						return nil
+					}).Times(2)
+				if !applyFails {
+					r.mockHealthChecker.EXPECT().CheckInterfaces().Return(errors.New("interface down"))
+					r.mockHealthChecker.EXPECT().UpdateReadinessCondition(gomock.Any(), corev1.ConditionFalse, gomock.Any(), gomock.Any()).Return(nil)
+				}
+
+				_, err := r.Reconcile(context.Background())
+				Expect(err).To(HaveOccurred())
+				Expect(applied).To(Equal([]string{"policy/v2", "policy/v1"}))
+
+				stored, err := ReadNodeNetworkConfig(configPath)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(stored.Annotations).To(HaveKeyWithValue(AppliedStateAnnotation, "policy/v1"))
+			})
+		}
+
 		It("keeps skipping a config saved without an ID when the agent has none", func() {
 			cfg := createTestNodeNetworkConfig("1")
 			cfg.Status.ConfigStatus = operator.StatusProvisioned
