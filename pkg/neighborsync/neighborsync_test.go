@@ -302,8 +302,8 @@ var _ = Describe("replaceNeighborReachable with gratuitous ARP rejected", func()
 		Expect(ns.replaceNeighborReachable(10, unix.AF_INET, ip, mac, true)).To(Succeed())
 	})
 
-	It("drops gratuitous ARP when the neighbor list fails", func() {
-		nlOps.EXPECT().NeighList(20, unix.AF_INET).Return(nil, errors.New("netlink io error"))
+	It("drops gratuitous ARP when the neighbor list fails, even with a partial result", func() {
+		nlOps.EXPECT().NeighList(20, unix.AF_INET).Return([]netlink.Neigh{{IP: ip}}, errors.New("netlink io error"))
 		nlOps.EXPECT().NeighSet(gomock.Any()).Times(0)
 		Expect(ns.replaceNeighborReachable(10, unix.AF_INET, ip, mac, true)).To(Succeed())
 	})

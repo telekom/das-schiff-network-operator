@@ -438,9 +438,9 @@ func (n *NeighborSync) replaceNeighborReachable(ifindex, family int, ip net.IP, 
 	if err != nil {
 		if rejectGARP {
 			log.Printf("failed to list neighbors on bridge %d: %v — dropping gratuitous ARP for %s", bridgeIdx, err, ip)
-		} else {
-			log.Printf("failed to list neighbors on bridge %d: %v — assuming MAC changed", bridgeIdx, err)
+			return nil // an interrupted dump can return a partial list
 		}
+		log.Printf("failed to list neighbors on bridge %d: %v — assuming MAC changed", bridgeIdx, err)
 	}
 	for i := range existingNeighs {
 		if existingNeighs[i].IP.Equal(ip) {
