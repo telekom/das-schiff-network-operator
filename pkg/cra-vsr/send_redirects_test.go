@@ -96,10 +96,12 @@ func TestMakeVRouterKeepsSendRedirects(t *testing.T) {
 	spec := &v1alpha1.NodeNetworkConfigSpec{Layer2s: map[string]v1alpha1.Layer2{
 		"501": {VLAN: 501, VNI: 4000002, MTU: 1500},
 	}}
+	m := *manager
+	m.running = m.startup
 	for _, keep := range []bool{false, true} {
-		vrouter, err := manager.makeVRouter(spec, keep)
+		vrouter, err := m.makeVRouter(spec, keep)
 		require.NoError(t, err)
-		ns := LookupNS(vrouter, manager.WorkNSName)
+		ns := LookupNS(vrouter, m.WorkNSName)
 		require.NotNil(t, ns)
 		require.NotEmpty(t, ns.Interfaces.Bridges)
 		for i := range ns.Interfaces.Bridges {
