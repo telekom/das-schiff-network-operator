@@ -32,9 +32,9 @@ password, restart the agent Pod.
 
 The default manifest (`config/agent-cra-vsr/agent.yaml`) mounts the host file
 `/etc/cra/netconf/id_ecdsa` read-only at the same path and sets
-`CRA_PRIVATE_KEY_FILE` to it. Node provisioning must create that key pair (ECDSA
-P-384) and enrol the public key for the NETCONF user on the router; the agent
-does neither. VSR 3.12 accepts such a key.
+`CRA_PRIVATE_KEY_FILE` to it and `CRA_USER=nwop`. Node provisioning must create
+that key pair (ECDSA P-384) and the user `nwop` with the public key on the router;
+the agent does neither. VSR 3.12 accepts such a key.
 
 The manifest mounts only this file, not the directory, because other files there
 can hold secrets that the agent does not need. The volume uses `type: File`: on a
@@ -56,9 +56,16 @@ set exits at start with an error that names `CRA_PASSWORD_FILE`. Choose one:
 - **Password authentication (opt-out for routers without key support):** write
   the password to a file with mode `0600` (or `0400`), e.g.
   `/etc/cra/netconf/password`. In the DaemonSet, replace `CRA_PRIVATE_KEY_FILE`
-  by `CRA_PASSWORD_FILE` and mount the password file instead of the key:
+  by `CRA_PASSWORD_FILE`, mount the password file instead of the key, and set the
+  user that has the password (`admin` in this example):
 
   ```yaml
+  - op: test
+    path: /spec/template/spec/containers/0/env/2/name
+    value: CRA_USER
+  - op: replace
+    path: /spec/template/spec/containers/0/env/2/value
+    value: admin
   - op: test # fails the build if the env order changed
     path: /spec/template/spec/containers/0/env/3/name
     value: CRA_PRIVATE_KEY_FILE
