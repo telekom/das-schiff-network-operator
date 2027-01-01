@@ -335,16 +335,35 @@ spec:
     older CRA ignores the setting without an error. If the agent came first,
     restart its pod after the CRA upgrade to apply the configuration again.
 
+    If applying or the health check after it fails, the agent restores the last
+    configuration that worked, with the gratuitous ARP policy it was applied with.
+    Both are in the file that `--nodenetworkconfig-path` names. The shipped
+    DaemonSets keep this file inside the container, so it is gone after a pod or
+    container restart, also after a changed `NWOP_L2_ACCEPT_GARP`. Until the new
+    agent has applied a configuration once, it has nothing to restore: the node
+    keeps what the failed attempt left, and the agent reports the error and tries
+    again if the configuration worked on this node before. To go back, set the
+    old value of the variable. Put the file on a `hostPath` to restore across
+    restarts.
+
     On CRA-FRR, rejecting needs `net.ipv4.conf.all.arp_accept=0` in the network
-    namespace of the CRA. Otherwise the CRA refuses the configuration without
-    changing anything, because the kernel uses the larger of the global and the
-    bridge value.
+    namespace of the CRA, which is the kernel default. The kernel uses the larger
+    of the global and the bridge value, so with another global value the kernel
+    still accepts gratuitous ARP on every bridge. The CRA does not check this.
 
     Limit on CRA-FRR: rejecting covers only gratuitous ARP, where the sender and
     target address are the same. Neighbour sync still learns from an unsolicited
     ARP reply with a different target address and creates an entry for it,
     because nodes with anycast gateways receive replies to other nodes' requests.
     That is looser than the kernel with `arp_accept=0`.
+
+    Neighbour sync also reads the policy and the neighbour table before it writes
+    an entry, and the kernel has no "update only" request. So one gratuitous ARP
+    can still leave an entry on a rejecting bridge if it arrives in the moment in
+    which the entry of that address expires, or in which the policy changes to
+    reject. From then on it is an existing entry: it stays while its sender
+    answers, and later gratuitous ARP can update it.
+
     Rejecting also only stops new entries: gratuitous ARP still changes the MAC
     address of an entry that exists, so it does not stop a workload from taking
     over an address that is already in use.
