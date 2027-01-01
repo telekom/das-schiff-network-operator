@@ -224,6 +224,9 @@ spec:
     ARP reply with a different target address and creates an entry for it,
     because nodes with anycast gateways receive replies to other nodes' requests.
     That is looser than the kernel with `arp_accept=0`.
+    Rejecting also only stops new entries: gratuitous ARP still changes the MAC
+    address of an entry that exists, so it does not stop a workload from taking
+    over an address that is already in use.
 
 ## Legacy traffic mirroring (MirrorTarget + MirrorSelector)
 
