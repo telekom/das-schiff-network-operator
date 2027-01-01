@@ -215,13 +215,14 @@ func (m *Manager) isReservedVRF(name string) bool {
 func (m *Manager) ApplyConfiguration(
 	ctx context.Context,
 	nodeCfg *v1alpha1.NodeNetworkConfigSpec,
+	keepSendRedirects bool,
 ) error {
 	err := m.nc.Edit(ctx, Candidate, Replace, m.startupXML)
 	if err != nil {
 		return err
 	}
 
-	vrouter, err := m.makeVRouter(nodeCfg)
+	vrouter, err := m.makeVRouter(nodeCfg, keepSendRedirects)
 	if err != nil {
 		return err
 	}
@@ -240,7 +241,7 @@ func (m *Manager) ApplyConfiguration(
 	return nil
 }
 
-func (m *Manager) makeVRouter(nodeCfg *v1alpha1.NodeNetworkConfigSpec) (*VRouter, error) {
+func (m *Manager) makeVRouter(nodeCfg *v1alpha1.NodeNetworkConfigSpec, keepSendRedirects bool) (*VRouter, error) {
 	vrouter := &VRouter{
 		Routing: &GlobalRouting{
 			NCOperation: Replace,
@@ -272,7 +273,9 @@ func (m *Manager) makeVRouter(nodeCfg *v1alpha1.NodeNetworkConfigSpec) (*VRouter
 		return nil, err
 	}
 
-	disableSendRedirects(&ns)
+	if !keepSendRedirects {
+		disableSendRedirects(&ns)
+	}
 
 	m.setupKPI(vrouter, &ns)
 

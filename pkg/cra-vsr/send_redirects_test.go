@@ -21,6 +21,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/telekom/das-schiff-network-operator/api/v1alpha1"
 	"github.com/telekom/das-schiff-network-operator/pkg/helpers/types"
 )
 
@@ -57,7 +58,6 @@ func redirectStacks(ns *Namespace) map[string]*NetworkStack {
 }
 
 func TestDisableSendRedirects(t *testing.T) {
-	t.Setenv("NWOP_SEND_REDIRECTS", "")
 	ns := newRedirectsTestNS()
 	disableSendRedirects(ns)
 
@@ -71,14 +71,32 @@ func TestDisableSendRedirects(t *testing.T) {
 	require.Equal(t, types.ToPtr("always"), stacks["l2.501"].IPv4.AcceptARP, "other leaves are kept")
 }
 
-func TestDisableSendRedirectsOptOut(t *testing.T) {
-	t.Setenv("NWOP_SEND_REDIRECTS", "true")
-	ns := newRedirectsTestNS()
-	disableSendRedirects(ns)
+func TestKeepSendRedirectsFollowsAppliedState(t *testing.T) {
+	t.Setenv(sendRedirectsEnv, "")
+	disabled := "garp/v1 NWOP_L2_ACCEPT_GARP= " + SendRedirectsStateID()
+	t.Setenv(sendRedirectsEnv, "true")
+	kept := "garp/v1 NWOP_L2_ACCEPT_GARP= " + SendRedirectsStateID()
 
-	for name, stack := range redirectStacks(ns) {
-		if stack != nil && stack.IPv4 != nil {
-			require.Nil(t, stack.IPv4.SendRedirects, name)
+	// The variable is now "true": only the ID of the configuration counts.
+	require.False(t, KeepSendRedirects(disabled))
+	t.Setenv(sendRedirectsEnv, "")
+	require.True(t, KeepSendRedirects(kept))
+	require.True(t, KeepSendRedirects("garp/v1 NWOP_L2_ACCEPT_GARP="), "applied before this setting existed")
+	require.True(t, KeepSendRedirects(""))
+}
+
+func TestMakeVRouterKeepsSendRedirects(t *testing.T) {
+	spec := &v1alpha1.NodeNetworkConfigSpec{Layer2s: map[string]v1alpha1.Layer2{
+		"501": {VLAN: 501, VNI: 4000002, MTU: 1500},
+	}}
+	for _, keep := range []bool{false, true} {
+		vrouter, err := manager.makeVRouter(spec, keep)
+		require.NoError(t, err)
+		ns := LookupNS(vrouter, manager.WorkNSName)
+		require.NotNil(t, ns)
+		require.NotEmpty(t, ns.Interfaces.Bridges)
+		for i := range ns.Interfaces.Bridges {
+			require.Equal(t, keep, ns.Interfaces.Bridges[i].NetworkStack.IPv4.SendRedirects == nil)
 		}
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/telekom/das-schiff-network-operator/api/v1alpha1"
@@ -129,8 +130,12 @@ const sendRedirectsEnv = "NWOP_SEND_REDIRECTS"
 // the rendering of an unchanged NodeNetworkConfig changes.
 const sendRedirectsPolicyVersion = "send-redirects/v1"
 
-func keepSendRedirects() bool {
-	return os.Getenv(sendRedirectsEnv) == "true"
+// KeepSendRedirects reports whether the configuration with this AppliedStateID
+// keeps the router default. It does not read sendRedirectsEnv, so that a
+// restored configuration keeps the setting it was applied with. An ID without
+// the setting belongs to a release that did not render the leaf.
+func KeepSendRedirects(appliedStateID string) bool {
+	return !slices.Contains(strings.Fields(appliedStateID), sendRedirectsEnv+"=false")
 }
 
 // SendRedirectsStateID identifies the send-redirects policy version and the
@@ -138,19 +143,13 @@ func keepSendRedirects() bool {
 // changes, the agent applies an unchanged NodeNetworkConfig again after its
 // restart.
 func SendRedirectsStateID() string {
-	return fmt.Sprintf("%s %s=%t", sendRedirectsPolicyVersion, sendRedirectsEnv, keepSendRedirects())
+	return fmt.Sprintf("%s %s=%t", sendRedirectsPolicyVersion, sendRedirectsEnv, os.Getenv(sendRedirectsEnv) == "true")
 }
 
 // disableSendRedirects sets send-redirects to false on every bridge, VXLAN and
 // VLAN that the agent creates in the namespace and its VRFs, so that the router
 // does not steer hosts to another next hop with ICMP redirects.
-// NWOP_SEND_REDIRECTS=true omits the leaf and keeps the router default; it is a
-// transitional opt-out.
 func disableSendRedirects(ns *Namespace) {
-	if keepSendRedirects() {
-		return
-	}
-
 	all := []*Interfaces{ns.Interfaces}
 	for i := range ns.VRFs {
 		all = append(all, ns.VRFs[i].Interfaces)

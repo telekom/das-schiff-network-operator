@@ -37,7 +37,8 @@ type CRAVSRConfigApplier struct {
 
 // ApplyConfig applies the network configuration using CRA-VSR manager.
 func (a *CRAVSRConfigApplier) ApplyConfig(ctx context.Context, cfg *v1alpha1.NodeNetworkConfig) error {
-	if err := a.craManager.ApplyConfiguration(ctx, resolveGratuitousARP(cfg, a.logger)); err != nil {
+	keepSendRedirects := cra.KeepSendRedirects(cfg.Annotations[common.AppliedStateAnnotation])
+	if err := a.craManager.ApplyConfiguration(ctx, resolveGratuitousARP(cfg, a.logger), keepSendRedirects); err != nil {
 		return fmt.Errorf("error applying cra configuration: %w", err)
 	}
 	return nil
