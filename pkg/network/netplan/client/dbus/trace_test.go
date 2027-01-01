@@ -48,6 +48,8 @@ func TestTraceSetRedactsSecrets(t *testing.T) {
 	config.traceSet("hint", "network.tunnels.wg0.keys.private", secret)
 	config.traceSet("hint", "network.tunnels.wg0.keys", map[string]string{"private": secret})
 	config.traceSet("hint", "network.wifis.wl0.access-points.ap", map[string]interface{}{"auth": map[string]string{"password": secret, "psk": secret}})
+	config.traceSet("hint", "network.modems.wwan0", map[string]interface{}{"apn": "internet", "pin": secret})
+	config.traceSet("hint", "network.modems.wwan0.pin", secret)
 
 	got := out.String()
 	if strings.Contains(got, secret) {

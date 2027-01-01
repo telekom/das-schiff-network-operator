@@ -113,7 +113,7 @@ func settingsDelta(path string, value interface{}) string {
 }
 
 // redactedDelta is settingsDelta with the values of secret fields (WireGuard
-// keys, passwords, PSKs) masked, for the busctl trace file.
+// keys, passwords, PSKs, SIM PINs) masked, for the busctl trace file.
 func redactedDelta(path string, value interface{}) string {
 	for _, segment := range strings.Split(path, ".") {
 		if isSecretKey(segment) {
@@ -131,6 +131,9 @@ const redactedValue = `"<redacted>"`
 
 func isSecretKey(k string) bool {
 	k = strings.ToLower(k)
+	if k == "pin" { // SIM PIN of a modem; exact, as "pin" is part of harmless words
+		return true
+	}
 	for _, s := range []string{"key", "private", "password", "psk", "secret", "shared"} {
 		if strings.Contains(k, s) {
 			return true
