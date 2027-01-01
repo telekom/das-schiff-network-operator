@@ -11,9 +11,10 @@ import (
 )
 
 type fakeBridgeSyncer struct {
-	acceptGARP  map[int]bool
-	arpRefresh  []int
-	suppression []int
+	acceptGARP     map[int]bool
+	arpRefresh     []int
+	suppression    []int
+	suppressionErr error
 }
 
 func (f *fakeBridgeSyncer) EnsureARPRefresh(id int) { f.arpRefresh = append(f.arpRefresh, id) }
@@ -22,7 +23,7 @@ func (f *fakeBridgeSyncer) SetAcceptGratuitousARP(id int, accept bool) { f.accep
 
 func (f *fakeBridgeSyncer) EnsureNeighborSuppression(bridgeID, _ int) error {
 	f.suppression = append(f.suppression, bridgeID)
-	return nil
+	return f.suppressionErr
 }
 
 func TestRejectGratuitousARPOnlyTightensExistingBridges(t *testing.T) {
@@ -96,7 +97,9 @@ func TestReconcileNeighborSyncSetsGARPPolicyOnEveryBridge(t *testing.T) {
 	}}
 
 	syncer := &fakeBridgeSyncer{acceptGARP: map[int]bool{}}
-	reconcileNeighborSync(cfg, syncer, linkByName)
+	if err := reconcileNeighborSync(cfg, syncer, linkByName); err != nil {
+		t.Fatalf("reconcileNeighborSync: %v", err)
+	}
 
 	want := map[int]bool{10: false, 20: false, 30: true}
 	for id, accept := range want {
@@ -106,5 +109,54 @@ func TestReconcileNeighborSyncSetsGARPPolicyOnEveryBridge(t *testing.T) {
 	}
 	if len(syncer.arpRefresh) != 1 || syncer.arpRefresh[0] != 10 || len(syncer.suppression) != 1 || syncer.suppression[0] != 10 {
 		t.Errorf("ARP refresh %v, suppression %v: want only the anycast bridge 10", syncer.arpRefresh, syncer.suppression)
+	}
+}
+
+func TestReconcileNeighborSyncReturnsBridgeLookupErrors(t *testing.T) {
+	accept := true
+	cfg := &nl.NetlinkConfiguration{Layer2s: []nl.Layer2Information{
+		{VlanID: 100, AcceptGratuitousARP: &accept},
+	}}
+	linkByName := func(name string) (netlink.Link, error) {
+		return nil, errors.New("netlink dump interrupted")
+	}
+	syncer := &fakeBridgeSyncer{acceptGARP: map[int]bool{}}
+
+	err := reconcileNeighborSync(cfg, syncer, linkByName)
+	if err == nil || !strings.Contains(err.Error(), "netlink dump interrupted") {
+		t.Fatalf("expected bridge lookup error, got %v", err)
+	}
+}
+
+func TestReconcileNeighborSyncKeepsBestEffortSetup(t *testing.T) {
+	accept := true
+	links := map[string]netlink.Link{
+		"l2.100":   &netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Index: 10}},
+		"l2.200":   &netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Index: 20}},
+		"vlan.200": &netlink.Vlan{LinkAttrs: netlink.LinkAttrs{Index: 21}},
+	}
+	linkByName := func(name string) (netlink.Link, error) {
+		if l, ok := links[name]; ok {
+			return l, nil
+		}
+		return nil, errors.New("not found")
+	}
+	cfg := &nl.NetlinkConfiguration{Layer2s: []nl.Layer2Information{
+		{VlanID: 100, AnycastGateways: []string{"10.0.0.1/24"}, AcceptGratuitousARP: &accept}, // vlan missing
+		{VlanID: 200, AnycastGateways: []string{"10.0.1.1/24"}, AcceptGratuitousARP: &accept},
+	}}
+	syncer := &fakeBridgeSyncer{acceptGARP: map[int]bool{}, suppressionErr: errors.New("suppression failed")}
+
+	if err := reconcileNeighborSync(cfg, syncer, linkByName); err != nil {
+		t.Fatalf("reconcileNeighborSync: %v", err)
+	}
+	want := map[int]bool{10: true, 20: true}
+	for id, accept := range want {
+		if got, ok := syncer.acceptGARP[id]; !ok || got != accept {
+			t.Errorf("bridge %d: accept gratuitous ARP = %v (set %v), want %v", id, got, ok, accept)
+		}
+	}
+	if len(syncer.arpRefresh) != 2 || len(syncer.suppression) != 1 || syncer.suppression[0] != 20 {
+		t.Errorf("ARP refresh %v, suppression %v: want both ARP refreshes and suppression for bridge 20", syncer.arpRefresh, syncer.suppression)
 	}
 }

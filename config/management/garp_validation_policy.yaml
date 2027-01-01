@@ -1,0 +1,45 @@
+# Enforce the gratuitous-ARP opt-in on the management cluster, where the
+# request carries the author's identity. The workload-cluster operator sees the
+# network-sync client instead. Keep the group list in sync with the workload
+# operator's --garp-admin-groups flag (default system:masters).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: network-operator-layer2attachment-garp-admin
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["network-connector.sylvaproject.org"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["layer2attachments"]
+  variables:
+    - name: garpRequested
+      expression: "has(object.spec.acceptGratuitousARP) && object.spec.acceptGratuitousARP == true"
+    - name: garpAlreadyRequested
+      expression: "oldObject != null && has(oldObject.spec.acceptGratuitousARP) && oldObject.spec.acceptGratuitousARP == true"
+    - name: nodeSelectorChanged
+      expression: >-
+        oldObject != null && (
+          (has(oldObject.spec.nodeSelector) != has(object.spec.nodeSelector)) ||
+          (has(oldObject.spec.nodeSelector) && has(object.spec.nodeSelector) &&
+           oldObject.spec.nodeSelector != object.spec.nodeSelector)
+        )
+  validations:
+    - expression: >-
+        !variables.garpRequested ||
+        (variables.garpAlreadyRequested && !variables.nodeSelectorChanged) ||
+        request.userInfo.groups.exists(group, group == 'system:masters')
+      message: >-
+        Setting spec.acceptGratuitousARP=true, or changing spec.nodeSelector
+        while it is enabled, requires membership in an administrator group
+        (system:masters by default).
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: network-operator-layer2attachment-garp-admin
+spec:
+  policyName: network-operator-layer2attachment-garp-admin
+  validationActions: ["Deny"]

@@ -159,15 +159,14 @@ func rejectGratuitousARP(cfg *nl.NetlinkConfiguration, syncer bridgeNeighborSync
 	return nil
 }
 
-func reconcileNeighborSync(cfg *nl.NetlinkConfiguration, syncer bridgeNeighborSyncer, linkByName func(string) (netlink.Link, error)) {
+func reconcileNeighborSync(cfg *nl.NetlinkConfiguration, syncer bridgeNeighborSyncer, linkByName func(string) (netlink.Link, error)) error {
 	for i := range cfg.Layer2s {
 		l2 := &cfg.Layer2s[i]
 
 		bridgeName := fmt.Sprintf("l2.%d", l2.VlanID)
 		bridge, err := linkByName(bridgeName)
 		if err != nil {
-			log.Print(logSanitizer.Replace(fmt.Sprintf("neighborsync: bridge l2.%d not found: %v", l2.VlanID, err)))
-			continue
+			return fmt.Errorf("neighborsync: failed to look up bridge %s: %w", bridgeName, err)
 		}
 		bridgeIdx := bridge.Attrs().Index
 
@@ -192,6 +191,7 @@ func reconcileNeighborSync(cfg *nl.NetlinkConfiguration, syncer bridgeNeighborSy
 			log.Print(logSanitizer.Replace(fmt.Sprintf("neighborsync: failed to ensure neighbor suppression for bridge l2.%d: %v", l2.VlanID, err)))
 		}
 	}
+	return nil
 }
 
 const policyRoutePriority = 100
@@ -685,7 +685,9 @@ func reconcileNetlink(cfg *nl.NetlinkConfiguration) error {
 	}
 
 	if neighborSyncer != nil {
-		reconcileNeighborSync(cfg, neighborSyncer, netlink.LinkByName)
+		if err := reconcileNeighborSync(cfg, neighborSyncer, netlink.LinkByName); err != nil {
+			return fmt.Errorf("failed to reconcile neighbor sync: %w", err)
+		}
 	}
 	return nil
 }

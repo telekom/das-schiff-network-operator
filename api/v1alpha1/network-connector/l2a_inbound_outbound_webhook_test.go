@@ -22,6 +22,7 @@ import (
 
 	admissionv1 "k8s.io/api/admission/v1"
 	authenticationv1 "k8s.io/api/authentication/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
@@ -123,6 +124,35 @@ func TestLayer2AttachmentAcceptGratuitousARPUpdateTransitionRequiresAdmin(t *tes
 	disabled := &Layer2Attachment{Spec: Layer2AttachmentSpec{NetworkRef: "net-1", AcceptGratuitousARP: &reject}}
 	if _, err := disabled.ValidateUpdate(admissionContextWithGroups("team-editors"), enabled, disabled); err != nil {
 		t.Fatalf("disabling acceptGratuitousARP should be allowed for editors: %v", err)
+	}
+}
+
+func TestLayer2AttachmentAcceptGratuitousARPNodeSelectorChangeRequiresAdmin(t *testing.T) {
+	SetGratuitousARPAdminGroups([]string{"cluster-network-admins"})
+	t.Cleanup(func() { SetGratuitousARPAdminGroups([]string{DefaultGratuitousARPAdminGroup}) })
+	accept := true
+	oldSelector := &metav1.LabelSelector{MatchLabels: map[string]string{"role": "worker-a"}}
+	newSelector := &metav1.LabelSelector{MatchLabels: map[string]string{"role": "worker-b"}}
+	old := &Layer2Attachment{Spec: Layer2AttachmentSpec{
+		NetworkRef: "net-1", AcceptGratuitousARP: &accept, NodeSelector: oldSelector,
+	}}
+	changed := &Layer2Attachment{Spec: Layer2AttachmentSpec{
+		NetworkRef: "net-1", AcceptGratuitousARP: &accept, NodeSelector: newSelector,
+	}}
+
+	if _, err := changed.ValidateUpdate(admissionContextWithGroups("team-editors"), old, changed); err == nil {
+		t.Fatal("expected non-admin nodeSelector change with acceptGratuitousARP=true to be rejected")
+	}
+	if _, err := changed.ValidateUpdate(admissionContextWithGroups("cluster-network-admins"), old, changed); err != nil {
+		t.Fatalf("admin nodeSelector change with acceptGratuitousARP=true failed: %v", err)
+	}
+
+	unchangedPlacement := &Layer2Attachment{Spec: Layer2AttachmentSpec{
+		NetworkRef: "net-1", AcceptGratuitousARP: &accept,
+		NodeSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"role": "worker-a"}},
+	}}
+	if _, err := unchangedPlacement.ValidateUpdate(admissionContextWithGroups("team-editors"), old, unchangedPlacement); err != nil {
+		t.Fatalf("equal nodeSelector with unchanged opt-in should be allowed: %v", err)
 	}
 }
 

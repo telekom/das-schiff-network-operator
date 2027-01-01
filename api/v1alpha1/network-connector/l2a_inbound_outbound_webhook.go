@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"reflect"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -66,7 +67,7 @@ func (*Layer2Attachment) ValidateUpdate(ctx context.Context, old, r *Layer2Attac
 	if old.Spec.InterfaceName != nil && (r.Spec.InterfaceName == nil || *r.Spec.InterfaceName != *old.Spec.InterfaceName) {
 		return nil, fmt.Errorf("spec.interfaceName is immutable once set")
 	}
-	if gratuitousARPRequested(r) && !gratuitousARPRequested(old) {
+	if gratuitousARPRequested(r) && (!gratuitousARPRequested(old) || !reflect.DeepEqual(old.Spec.NodeSelector, r.Spec.NodeSelector)) {
 		if err := authorizeGratuitousARP(ctx); err != nil {
 			return nil, err
 		}

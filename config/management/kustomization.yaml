@@ -15,6 +15,7 @@ resources:
   # avoids duplicating the CRD list in two kustomizations.
   - ../crd
   - ../network-sync
+  - garp_validation_policy.yaml
 
 labels:
   - includeSelectors: true
