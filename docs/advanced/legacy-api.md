@@ -228,9 +228,10 @@ spec:
     container restart, also after a changed `NWOP_L2_ACCEPT_GARP`. Until the new
     agent has applied a configuration once, it has nothing to restore: the node
     keeps what the failed attempt left, and the agent reports the error and tries
-    again if the configuration worked on this node before. To go back, set the
-    old value of the variable. Put the file on a `hostPath` to restore across
-    restarts.
+    again if the configuration worked on this node before. To accept
+    gratuitous ARP again as before this release, set `NWOP_L2_ACCEPT_GARP=always`,
+    also if the variable was unset then. Put the file on a `hostPath` to restore
+    across restarts.
 
     On CRA-FRR, rejecting needs `net.ipv4.conf.all.arp_accept=0` in the network
     namespace of the CRA, which is the kernel default. The kernel uses the larger
