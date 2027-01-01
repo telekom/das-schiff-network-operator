@@ -144,7 +144,10 @@ func NewNetconfWithKnownHosts(
 // SSH algorithms the NETCONF client accepts (CORE 3.04 / CORE 3.50). The Go
 // defaults for ciphers already contain only AEAD and CTR modes and stay in place.
 var (
+	// The first entry is a hybrid with ML-KEM-768. A router without it
+	// negotiates the next common entry.
 	sshKeyExchanges = []string{
+		ssh.KeyExchangeMLKEM768X25519,
 		ssh.KeyExchangeCurve25519,
 		ssh.KeyExchangeECDHP521,
 		ssh.KeyExchangeECDHP384,

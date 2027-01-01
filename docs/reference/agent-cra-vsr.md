@@ -82,15 +82,31 @@ be read, or when it has no entry for one of the `CRA_URL` endpoints. Entries for
 a port other than 22 use the `[host]:port` form:
 
 ```text
-[169.254.33.1]:830 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...
+[169.254.33.1]:830 ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB...
 ```
 
-Collect the key on the node with `ssh-keyscan -p 830 -t ed25519 169.254.33.1`
-and compare its fingerprint with the router's console before trusting it.
+Collect the key on the node with `ssh-keyscan -p 830 169.254.33.1` and compare its fingerprint with the router's console before trusting it.
 
 At every connect the client closes the connection before authentication when the
 router presents a host key that does not match the file, or an RSA host key
 shorter than 3072 bits.
+
+### Before the rollout
+
+The router must present a host key of at least 3072 bits (RSA), or an ECDSA or
+Ed25519 key. Check this on the node before you roll out the agent:
+
+```bash
+ssh-keyscan -p 830 169.254.33.1 2>/dev/null | ssh-keygen -lf -
+```
+
+The first column is the size of the key. If the router presents a shorter RSA
+key, the agent does not connect. Keep this order:
+
+1. Roll out the node image that gives the router a persistent host key and writes
+   it to the `known_hosts` file.
+2. Check the host key with the command above on every node.
+3. Roll out the agent.
 
 ## SSH algorithms
 
@@ -98,7 +114,7 @@ The NETCONF client negotiates only these algorithms, in order of preference:
 
 | Category | Algorithms |
 |----------|------------|
-| Key exchange | `curve25519-sha256`, `ecdh-sha2-nistp521`, `ecdh-sha2-nistp384`, `ecdh-sha2-nistp256`, `diffie-hellman-group16-sha512` |
+| Key exchange | `mlkem768x25519-sha256`, `curve25519-sha256`, `ecdh-sha2-nistp521`, `ecdh-sha2-nistp384`, `ecdh-sha2-nistp256`, `diffie-hellman-group16-sha512` |
 | MAC | `hmac-sha2-512-etm@openssh.com`, `hmac-sha2-256-etm@openssh.com`, `hmac-sha2-512`, `hmac-sha2-256` |
 | Host key | `ssh-ed25519`, `ecdsa-sha2-nistp521`, `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp256`, `rsa-sha2-512`, `rsa-sha2-256` |
 
@@ -106,6 +122,9 @@ For each `CRA_URL` the client requests only the host key algorithms that match
 the key types `known_hosts` holds for that endpoint (an `ssh-rsa` entry maps to
 `rsa-sha2-512` and `rsa-sha2-256`). A router that also has an Ed25519 key
 therefore still presents the pinned RSA key.
+
+`mlkem768x25519-sha256` combines X25519 with the post-quantum method ML-KEM-768.
+A router that does not offer it negotiates the next algorithm of the list.
 
 Ciphers are the `golang.org/x/crypto/ssh` defaults (AES-GCM, ChaCha20-Poly1305,
 AES-CTR). A router that offers none of the algorithms of one category fails the

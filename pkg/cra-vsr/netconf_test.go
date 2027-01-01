@@ -207,6 +207,7 @@ const (
 type testSSHServer struct {
 	addr         string
 	authRequests atomic.Int32
+	keyExchange  atomic.Value // string: the negotiated key exchange of the last connection
 }
 
 func startTestSSHServer(t *testing.T, hostKey ssh.Signer, configure func(*ssh.ServerConfig)) *testSSHServer {
@@ -242,20 +243,23 @@ func startTestSSHServer(t *testing.T, hostKey ssh.Signer, configure func(*ssh.Se
 			if err != nil {
 				return
 			}
-			go serveTestNetconf(conn, cfg)
+			go srv.serveNetconf(conn, cfg)
 		}
 	}()
 
 	return srv
 }
 
-func serveTestNetconf(conn net.Conn, cfg *ssh.ServerConfig) {
+func (s *testSSHServer) serveNetconf(conn net.Conn, cfg *ssh.ServerConfig) {
 	sconn, chans, reqs, err := ssh.NewServerConn(conn, cfg)
 	if err != nil {
 		_ = conn.Close()
 		return
 	}
 	defer sconn.Close()
+	if c, ok := sconn.Conn.(ssh.AlgorithmsConnMetadata); ok {
+		s.keyExchange.Store(c.Algorithms().KeyExchange)
+	}
 	go ssh.DiscardRequests(reqs)
 
 	for newChannel := range chans {
@@ -317,6 +321,35 @@ func TestNetconfOpen_MatchingHostKeyConnects(t *testing.T) {
 	nc := newTestNetconf(t, srv.addr, hostKey.PublicKey(), ssh.Password(testNetconfPassword), SSHOptions{})
 	if err := nc.Open(context.Background()); err != nil {
 		t.Fatalf("Open: %v", err)
+	}
+}
+
+func TestNetconfOpen_NegotiatesKeyExchange(t *testing.T) {
+	tests := []struct {
+		name   string
+		server []string
+		want   string
+	}{
+		{"server prefers a classical algorithm but offers ML-KEM", []string{"curve25519-sha256", "mlkem768x25519-sha256"}, "mlkem768x25519-sha256"},
+		{"server without ML-KEM", []string{"curve25519-sha256", "ecdh-sha2-nistp256"}, "curve25519-sha256"},
+		{"server with NIST curves only", []string{"ecdh-sha2-nistp256", "ecdh-sha2-nistp384"}, "ecdh-sha2-nistp384"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hostKey := newTestED25519Signer(t)
+			srv := startTestSSHServer(t, hostKey, func(cfg *ssh.ServerConfig) {
+				cfg.KeyExchanges = tt.server
+			})
+
+			nc := newTestNetconf(t, srv.addr, hostKey.PublicKey(), ssh.Password(testNetconfPassword), SSHOptions{})
+			if err := nc.Open(context.Background()); err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			if got := srv.keyExchange.Load(); got != tt.want {
+				t.Fatalf("negotiated key exchange = %v, want %s", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -393,7 +426,7 @@ func TestBuildNetconf_RestrictsAlgorithms(t *testing.T) {
 	nc := buildNetconf([]string{"169.254.33.1:830"}, "user", ssh.Password("password"), time.Second, ssh.FixedHostKey(newTestPublicKey(t)), SSHOptions{})
 
 	want := map[string][]string{
-		"KeyExchanges": {"curve25519-sha256", "ecdh-sha2-nistp521", "ecdh-sha2-nistp384", "ecdh-sha2-nistp256", "diffie-hellman-group16-sha512"},
+		"KeyExchanges": {"mlkem768x25519-sha256", "curve25519-sha256", "ecdh-sha2-nistp521", "ecdh-sha2-nistp384", "ecdh-sha2-nistp256", "diffie-hellman-group16-sha512"},
 		"MACs":         {"hmac-sha2-512-etm@openssh.com", "hmac-sha2-256-etm@openssh.com", "hmac-sha2-512", "hmac-sha2-256"},
 		"HostKeyAlgorithms": {
 			"ssh-ed25519", "ecdsa-sha2-nistp521", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp256", "rsa-sha2-512", "rsa-sha2-256",
