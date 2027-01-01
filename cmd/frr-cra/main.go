@@ -569,7 +569,7 @@ func applyConfig(w http.ResponseWriter, r *http.Request) {
 	// Mirroring is an additive, non-disruptive observability feature, so a mirror
 	// programming error must not fail the whole node configuration.
 	if err := nlManager.ReconcileMirror(&craConfiguration.NetlinkConfiguration); err != nil {
-		log.Println("Warning: failed to reconcile mirror configuration (continuing):", err)
+		logSafef("Warning: failed to reconcile mirror configuration (continuing): %v", err)
 	}
 
 	w.WriteHeader(http.StatusOK)
