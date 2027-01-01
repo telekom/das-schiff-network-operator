@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/vishvananda/netlink"
@@ -34,7 +35,7 @@ func TestRejectGratuitousARPOnlyTightensExistingBridges(t *testing.T) {
 		case "l2.300":
 			return &netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Index: 30}}, nil
 		}
-		return nil, errors.New("not found")
+		return nil, netlink.LinkNotFoundError{}
 	}
 	accept, reject := true, false
 	cfg := &nl.NetlinkConfiguration{Layer2s: []nl.Layer2Information{
@@ -45,10 +46,31 @@ func TestRejectGratuitousARPOnlyTightensExistingBridges(t *testing.T) {
 	}}
 
 	syncer := &fakeBridgeSyncer{acceptGARP: map[int]bool{}}
-	rejectGratuitousARP(cfg, syncer, linkByName)
+	if err := rejectGratuitousARP(cfg, syncer, linkByName); err != nil {
+		t.Fatalf("rejectGratuitousARP: %v", err)
+	}
 
 	if got, ok := syncer.acceptGARP[10]; len(syncer.acceptGARP) != 1 || !ok || got {
 		t.Errorf("policies set: %v, want only bridge 10 rejecting", syncer.acceptGARP)
+	}
+}
+
+func TestRejectGratuitousARPPropagatesBridgeLookupErrors(t *testing.T) {
+	reject := false
+	cfg := &nl.NetlinkConfiguration{Layer2s: []nl.Layer2Information{
+		{VlanID: 100, AcceptGratuitousARP: &reject},
+	}}
+	linkByName := func(string) (netlink.Link, error) {
+		return nil, errors.New("netlink dump interrupted")
+	}
+	syncer := &fakeBridgeSyncer{acceptGARP: map[int]bool{}}
+
+	err := rejectGratuitousARP(cfg, syncer, linkByName)
+	if err == nil || !strings.Contains(err.Error(), "netlink dump interrupted") {
+		t.Fatalf("expected bridge lookup error, got %v", err)
+	}
+	if len(syncer.acceptGARP) != 0 {
+		t.Errorf("policies set after failed lookup: %v, want none", syncer.acceptGARP)
 	}
 }
 
