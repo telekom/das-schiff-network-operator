@@ -27,7 +27,7 @@ func (n *Manager) createVRF(vrfName string, table int) (*netlink.Vrf, error) {
 	if err := n.toolkit.LinkAdd(&netlinkVrf); err != nil {
 		return nil, fmt.Errorf("error adding vrf link: %w", err)
 	}
-	if err := n.setEUIAutogeneration(vrfName, false); err != nil {
+	if err := SetEUIAutogeneration(vrfName, false); err != nil {
 		return nil, err
 	}
 	if err := n.toolkit.LinkSetUp(&netlinkVrf); err != nil {
@@ -65,7 +65,7 @@ func (n *Manager) createBridge(bridgeName string, macAddress *net.HardwareAddr, 
 	if err := n.toolkit.LinkAdd(&netlinkBridge); err != nil {
 		return nil, fmt.Errorf("error adding bridge link: %w", err)
 	}
-	if err := n.setEUIAutogeneration(bridgeName, assignEUI); err != nil {
+	if err := SetEUIAutogeneration(bridgeName, assignEUI); err != nil {
 		return nil, fmt.Errorf("error disabling EUI autogeneration: %w", err)
 	}
 
@@ -110,14 +110,16 @@ func (n *Manager) createVXLAN(vxlanName string, bridgeIdx, vni, mtu int, hairpin
 			return nil, fmt.Errorf("error setting link's hairpin mode: %w", err)
 		}
 	}
-	if err := n.setEUIAutogeneration(vxlanName, false); err != nil {
+	if err := SetEUIAutogeneration(vxlanName, false); err != nil {
 		return nil, err
 	}
 
 	return &netlinkVXLAN, nil
 }
 
-func (*Manager) setEUIAutogeneration(intfName string, generateEUI bool) error {
+// SetEUIAutogeneration sets the IPv6 addr_gen_mode sysctl of an interface:
+// EUI-64 link-local address generation if generateEUI is true, none otherwise.
+func SetEUIAutogeneration(intfName string, generateEUI bool) error {
 	safe, err := sanitizeIntfName(intfName)
 	if err != nil {
 		return err
@@ -165,7 +167,7 @@ func (n *Manager) createVLAN(vlanID, masterIdx, mtu int) (*netlink.Vlan, error) 
 		return nil, fmt.Errorf("error adding link: %w", err)
 	}
 
-	if err := n.setEUIAutogeneration(vlanName, false); err != nil {
+	if err := SetEUIAutogeneration(vlanName, false); err != nil {
 		return nil, err
 	}
 

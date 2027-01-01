@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/vishvananda/netlink"
@@ -24,26 +23,34 @@ const (
 
 var procSysNetPath = "/proc/sys/net"
 
-// ValidateInterfaceName verifies that name is safe to use as a Linux interface name.
-func ValidateInterfaceName(name string) error {
-	switch {
-	case name == "", name == ".", name == "..":
-		return fmt.Errorf("invalid interface name: %q", name)
-	case len(name) >= unix.IFNAMSIZ:
-		return fmt.Errorf("interface name %q exceeds Linux limit", name)
-	case strings.ContainsAny(name, "/\\\x00"):
-		return fmt.Errorf("interface name %q contains path separators or NUL bytes", name)
-	default:
-		return nil
-	}
-}
+// latin1NBSP is the Latin-1 no-break space, which the kernel's isspace() treats
+// as whitespace in interface names.
+const latin1NBSP = 0xa0
 
-// sanitizeIntfName validates that an interface name is a single path component
-// with no directory traversal. Returns the sanitized name or an error.
+// sanitizeIntfName checks that name is a valid Linux interface name, so that it
+// can be used as a single path element below /proc/sys/net. It applies the rules
+// of the kernel's dev_valid_name() and also rejects backslashes, NUL bytes and
+// the names "all" and "default", which select namespace-wide sysctls instead of
+// one interface. Invalid names are rejected, never rewritten.
 func sanitizeIntfName(name string) (string, error) {
-	if err := ValidateInterfaceName(name); err != nil {
-		return "", err
+	switch name {
+	case "", ".", "..", "all", "default":
+		return "", fmt.Errorf("invalid interface name: %q", name)
 	}
+	if len(name) >= unix.IFNAMSIZ {
+		return "", fmt.Errorf("interface name %q exceeds Linux limit", name)
+	}
+	// Bytes, not runes: the kernel checks bytes as well.
+	for i := 0; i < len(name); i++ {
+		switch c := name[i]; {
+		case c == '/', c == '\\', c == 0:
+			return "", fmt.Errorf("interface name %q contains path separators or NUL bytes", name)
+		case c == ':', c == ' ', c >= '\t' && c <= '\r', c == latin1NBSP:
+			return "", fmt.Errorf("interface name %q contains a colon or whitespace", name)
+		}
+	}
+	// filepath.Base does not change a valid name; it makes explicit that the
+	// result is a single path element.
 	return filepath.Base(name), nil
 }
 
@@ -309,7 +316,7 @@ func (n *Manager) reconcileIPAddresses(intf netlink.Link, current, desired []*ne
 
 func (n *Manager) reconcileEUIAutogeneration(intfName string, intf netlink.Link, desired []*netlink.Addr) error {
 	enableEUI := len(desired) > 0
-	if err := n.setEUIAutogeneration(intfName, enableEUI); err != nil {
+	if err := SetEUIAutogeneration(intfName, enableEUI); err != nil {
 		return fmt.Errorf("error setting EUI autogeneration: %w", err)
 	}
 	if !enableEUI {
