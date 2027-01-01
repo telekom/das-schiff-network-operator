@@ -43,7 +43,7 @@ The NETCONF client negotiates only these algorithms, in order of preference:
 
 | Category | Algorithms |
 |----------|------------|
-| Key exchange | `curve25519-sha256`, `ecdh-sha2-nistp521`, `ecdh-sha2-nistp384`, `ecdh-sha2-nistp256`, `diffie-hellman-group16-sha512` |
+| Key exchange | `mlkem768x25519-sha256`, `curve25519-sha256`, `ecdh-sha2-nistp521`, `ecdh-sha2-nistp384`, `ecdh-sha2-nistp256`, `diffie-hellman-group16-sha512` |
 | MAC | `hmac-sha2-512-etm@openssh.com`, `hmac-sha2-256-etm@openssh.com`, `hmac-sha2-512`, `hmac-sha2-256` |
 | Host key | `ssh-ed25519`, `ecdsa-sha2-nistp521`, `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp256`, `rsa-sha2-512`, `rsa-sha2-256` |
 
@@ -51,6 +51,9 @@ For each `CRA_URL` the client requests only the host key algorithms that match
 the key types `known_hosts` holds for that endpoint (an `ssh-rsa` entry maps to
 `rsa-sha2-512` and `rsa-sha2-256`). A router that also has an Ed25519 key
 therefore still presents the pinned RSA key.
+
+`mlkem768x25519-sha256` combines X25519 with the post-quantum method ML-KEM-768.
+A router that does not offer it negotiates the next algorithm of the list.
 
 Ciphers are the `golang.org/x/crypto/ssh` defaults (AES-GCM, ChaCha20-Poly1305,
 AES-CTR). A router that offers none of the algorithms of one category fails the
