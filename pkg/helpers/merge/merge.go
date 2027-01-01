@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
+	"slices"
 
 	yaml "gopkg.in/yaml.v2"
 
@@ -91,8 +91,7 @@ func merge(into, from interface{}, strict bool) (interface{}, error) {
 		return from, nil
 	}
 	if IsSequence(into) && IsSequence(from) {
-		merged, err := mergeSequence(into.(sequence), from.(sequence))
-		return merged, err
+		return mergeSequence(into.(sequence), from.(sequence)), nil
 	}
 	if IsMapping(into) && IsMapping(from) {
 		return mergeMapping(into.(mapping), from.(mapping), strict)
@@ -120,17 +119,11 @@ func mergeMapping(into, from mapping, strict bool) (mapping, error) {
 	}
 	return merged, nil
 }
-func mergeSequence(into, from sequence) (sequence, error) {
-	if len(into) > math.MaxInt-len(from) {
-		return nil, fmt.Errorf("sequence merge: combined length %d + %d overflows", len(into), len(from))
-	}
-	merged := make(sequence, len(into)+len(from))
-	copy(merged, into)
-	for k := range from {
-		merged[k+len(into)] = from[k]
-	}
 
-	return slice.Deduplicate(merged), nil
+// mergeSequence concatenates two sequences and drops duplicate entries.
+// slices.Concat sizes the result itself and panics instead of overflowing.
+func mergeSequence(into, from sequence) sequence {
+	return slice.Deduplicate(slices.Concat(into, from))
 }
 
 // IsMapping reports whether a type is a mapping in YAML, represented as a

@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/telekom/das-schiff-network-operator/api/v1alpha1"
 	"github.com/telekom/das-schiff-network-operator/pkg/config"
@@ -98,13 +99,14 @@ type Metrics struct {
 func NewManager(
 	urls []string,
 	user, password string,
+	hostKeyCallback ssh.HostKeyCallback,
 	timeout time.Duration,
 	logger logr.Logger,
 ) (*Manager, error) {
 	m := &Manager{
 		logger:  logger,
 		timeout: timeout,
-		nc:      NewNetconf(urls, user, password, timeout),
+		nc:      NewNetconf(urls, user, password, hostKeyCallback, timeout),
 	}
 	ctx := context.Background()
 

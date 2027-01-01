@@ -48,6 +48,11 @@ spec:
               value: admin
             - name: CRA_TIMEOUT
               value: 30s
+            # NETCONF SSH host-key verification is disabled explicitly here.
+            # Mount an OpenSSH known_hosts file and set CRA_SSH_KNOWN_HOSTS
+            # to its path (instead of this variable) to verify the CRA host key.
+            - name: CRA_SSH_INSECURE_IGNORE_HOST_KEY
+              value: "true"
             - name: OPERATOR_NETHEALTHCHECK_CONFIG
               value: /opt/healthcheck/config.yaml
             - name: HOST_IP
