@@ -134,6 +134,22 @@ type bridgeNeighborSyncer interface {
 	EnsureNeighborSuppression(bridgeID, vethID int) error
 }
 
+// rejectGratuitousARP puts the rejecting policy of existing bridges in place.
+// It runs before the kernel settings change, so a failed Layer2 update cannot
+// leave neighbor sync creating entries on a bridge that must reject them.
+func rejectGratuitousARP(cfg *nl.NetlinkConfiguration, syncer bridgeNeighborSyncer, linkByName func(string) (netlink.Link, error)) {
+	for i := range cfg.Layer2s {
+		l2 := &cfg.Layer2s[i]
+		if l2.AcceptGratuitousARP == nil || *l2.AcceptGratuitousARP {
+			continue
+		}
+		// A bridge that does not exist yet is handled by reconcileNeighborSync.
+		if bridge, err := linkByName(fmt.Sprintf("l2.%d", l2.VlanID)); err == nil {
+			syncer.SetAcceptGratuitousARP(bridge.Attrs().Index, false)
+		}
+	}
+}
+
 func reconcileNeighborSync(cfg *nl.NetlinkConfiguration, syncer bridgeNeighborSyncer, linkByName func(string) (netlink.Link, error)) {
 	for i := range cfg.Layer2s {
 		l2 := &cfg.Layer2s[i]
@@ -648,6 +664,10 @@ func reconcileNetlink(cfg *nl.NetlinkConfiguration) error {
 	}
 
 	time.Sleep(defaultSleep)
+
+	if neighborSyncer != nil {
+		rejectGratuitousARP(cfg, neighborSyncer, netlink.LinkByName)
+	}
 
 	if err := createLayer2(cfg); err != nil {
 		return fmt.Errorf("failed to reconcile Layer2 (create): %w", err)

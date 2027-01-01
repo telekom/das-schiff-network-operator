@@ -24,6 +24,34 @@ func (f *fakeBridgeSyncer) EnsureNeighborSuppression(bridgeID, _ int) error {
 	return nil
 }
 
+func TestRejectGratuitousARPOnlyTightensExistingBridges(t *testing.T) {
+	linkByName := func(name string) (netlink.Link, error) {
+		switch name {
+		case "l2.100":
+			return &netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Index: 10}}, nil
+		case "l2.200":
+			return &netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Index: 20}}, nil
+		case "l2.300":
+			return &netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Index: 30}}, nil
+		}
+		return nil, errors.New("not found")
+	}
+	accept, reject := true, false
+	cfg := &nl.NetlinkConfiguration{Layer2s: []nl.Layer2Information{
+		{VlanID: 100, AcceptGratuitousARP: &reject},
+		{VlanID: 200, AcceptGratuitousARP: &accept},
+		{VlanID: 300},
+		{VlanID: 400, AcceptGratuitousARP: &reject}, // not created yet
+	}}
+
+	syncer := &fakeBridgeSyncer{acceptGARP: map[int]bool{}}
+	rejectGratuitousARP(cfg, syncer, linkByName)
+
+	if got, ok := syncer.acceptGARP[10]; len(syncer.acceptGARP) != 1 || !ok || got {
+		t.Errorf("policies set: %v, want only bridge 10 rejecting", syncer.acceptGARP)
+	}
+}
+
 func TestReconcileNeighborSyncSetsGARPPolicyOnEveryBridge(t *testing.T) {
 	links := map[string]netlink.Link{
 		"l2.100":   &netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Index: 10}},
