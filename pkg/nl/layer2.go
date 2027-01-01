@@ -497,6 +497,14 @@ func (*Manager) configureBridge(intfName string, acceptGARP *bool) error {
 	arpAccept := "1"
 	if acceptGARP != nil && !*acceptGARP {
 		arpAccept = "0"
+		// The kernel uses the larger of the "all" and the interface value.
+		all, err := os.ReadFile(procSysNetPath + "/ipv4/conf/all/arp_accept")
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("error reading net.ipv4.conf.all.arp_accept: %w", err)
+		}
+		if v := strings.TrimSpace(string(all)); v != "" && v != "0" {
+			return fmt.Errorf("cannot reject gratuitous ARP on %s: net.ipv4.conf.all.arp_accept is %s and overrides the interface, set it to 0", safe, v)
+		}
 	}
 	if err := os.WriteFile(fmt.Sprintf("%s/ipv4/conf/%s/arp_accept", procSysNetPath, safe), []byte(arpAccept), neighFilePermissions); err != nil {
 		return fmt.Errorf("error setting arp_accept = %s for interface: %w", arpAccept, err)

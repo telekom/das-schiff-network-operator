@@ -217,7 +217,13 @@ spec:
     When the agent starts with another gratuitous ARP policy (first start of
     this release, or a changed `NWOP_L2_ACCEPT_GARP`), it applies its unchanged
     `NodeNetworkConfig` once more, so existing bridges take the new setting
-    without a network change.
+    without a network change. On CRA-FRR, upgrade the CRA before the agent: an
+    older CRA ignores the setting without an error. If the agent came first,
+    restart its pod after the CRA upgrade to apply the configuration again.
+
+    On CRA-FRR, rejecting needs `net.ipv4.conf.all.arp_accept=0` in the network
+    namespace of the CRA. Otherwise the apply fails, because the kernel uses the
+    larger of the global and the bridge value.
 
     Limit on CRA-FRR: rejecting covers only gratuitous ARP, where the sender and
     target address are the same. Neighbour sync still learns from an unsolicited
