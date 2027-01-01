@@ -146,9 +146,9 @@ func SendRedirectsStateID() string {
 	return fmt.Sprintf("%s %s=%t", sendRedirectsPolicyVersion, sendRedirectsEnv, os.Getenv(sendRedirectsEnv) == "true")
 }
 
-// disableSendRedirects sets send-redirects to false on every bridge, VXLAN and
-// VLAN that the agent creates in the namespace and its VRFs, so that the router
-// does not steer hosts to another next hop with ICMP redirects.
+// disableSendRedirects sets send-redirects to false on every bridge, VXLAN,
+// VLAN, GRE and GRETap that the agent creates in the namespace and its VRFs, so
+// that the router does not steer hosts to another next hop with ICMP redirects.
 func disableSendRedirects(ns *Namespace) {
 	all := []*Interfaces{ns.Interfaces}
 	for i := range ns.VRFs {
@@ -166,6 +166,12 @@ func disableSendRedirects(ns *Namespace) {
 		}
 		for i := range intfs.VLANs {
 			ipv4Stack(&intfs.VLANs[i].NetworkStack).SendRedirects = types.ToPtr(false)
+		}
+		for i := range intfs.GREs {
+			ipv4Stack(&intfs.GREs[i].NetworkStack).SendRedirects = types.ToPtr(false)
+		}
+		for i := range intfs.GRETaps {
+			ipv4Stack(&intfs.GRETaps[i].NetworkStack).SendRedirects = types.ToPtr(false)
 		}
 	}
 }

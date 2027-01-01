@@ -520,6 +520,11 @@
           <key>
             <both>34</both>
           </key>
+          <network-stack>
+            <ipv4>
+              <send-redirects>false</send-redirects>
+            </ipv4>
+          </network-stack>
         </gre>
         <gre xmlns="urn:6wind:vrouter/gre">
           <name>gre.cluster6</name>
@@ -530,12 +535,22 @@
           <key>
             <both>35</both>
           </key>
+          <network-stack>
+            <ipv4>
+              <send-redirects>false</send-redirects>
+            </ipv4>
+          </network-stack>
         </gre>
         <gretap xmlns="urn:6wind:vrouter/gretap">
           <name>gretap1</name>
           <local>3.3.4.2</local>
           <remote>3.3.3.1</remote>
           <mtu>1500</mtu>
+          <network-stack>
+            <ipv4>
+              <send-redirects>false</send-redirects>
+            </ipv4>
+          </network-stack>
         </gretap>
         <loopback xmlns="urn:6wind:vrouter/loopback">
           <name>lo.cluster</name>

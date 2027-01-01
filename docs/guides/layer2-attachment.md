@@ -53,8 +53,8 @@ itself is decided only by `interfaceRef`.
 
 !!! note "CRA-VSR does not send ICMP redirects"
     The CRA-VSR agent sets `network-stack ipv4 send-redirects false` on every
-    bridge, VXLAN and VLAN interface it creates, so the router does not steer
-    hosts on the segment to another next hop. Linux sends a redirect when either
+    bridge, VXLAN, VLAN, GRE and GRETap interface it creates, so the router does
+    not steer hosts on the segment to another next hop. Linux sends a redirect when either
     the interface or the system-wide value allows it, so switch the system-wide
     value (`/ system network-stack ipv4 send-redirects false`) off in the router's
     initial configuration as well. Transitional opt-out: `NWOP_SEND_REDIRECTS=true`

@@ -35,7 +35,8 @@ func newRedirectsTestNS() *Namespace {
 			VLANs:  []VLAN{{Name: "vlan.501"}},
 		},
 		VRFs: []VRF{
-			{Name: "a", Interfaces: &Interfaces{Bridges: []Bridge{{Name: "br.a"}}, VXLANs: []VXLAN{{Name: "vx.a"}}}},
+			{Name: "a", Interfaces: &Interfaces{Bridges: []Bridge{{Name: "br.a"}}, VXLANs: []VXLAN{{Name: "vx.a"}},
+				GREs: []GRE{{Name: "gre.a"}}, GRETaps: []GRETap{{GRE: GRE{Name: "gretap.a"}}}}},
 			{Name: "b"},
 		},
 	}
@@ -53,6 +54,12 @@ func redirectStacks(ns *Namespace) map[string]*NetworkStack {
 		for i := range intfs.VLANs {
 			stacks[intfs.VLANs[i].Name] = intfs.VLANs[i].NetworkStack
 		}
+		for i := range intfs.GREs {
+			stacks[intfs.GREs[i].Name] = intfs.GREs[i].NetworkStack
+		}
+		for i := range intfs.GRETaps {
+			stacks[intfs.GRETaps[i].Name] = intfs.GRETaps[i].NetworkStack
+		}
 	}
 	return stacks
 }
@@ -62,7 +69,7 @@ func TestDisableSendRedirects(t *testing.T) {
 	disableSendRedirects(ns)
 
 	stacks := redirectStacks(ns)
-	require.Len(t, stacks, 5)
+	require.Len(t, stacks, 7)
 	for name, stack := range stacks {
 		require.NotNil(t, stack, name)
 		require.NotNil(t, stack.IPv4, name)
