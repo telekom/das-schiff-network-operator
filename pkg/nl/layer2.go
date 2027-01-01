@@ -487,27 +487,6 @@ func (n *Manager) isL2VNIreattachRequired(current, desired *Layer2Information) (
 	return shouldReattachL2VNI, nil
 }
 
-// CheckGratuitousARPPolicy returns an error if cfg rejects gratuitous ARP on a
-// bridge while net.ipv4.conf.all.arp_accept is set: the kernel uses the larger
-// of both values. Call it before the configuration changes anything.
-func (*Manager) CheckGratuitousARPPolicy(cfg *NetlinkConfiguration) error {
-	for i := range cfg.Layer2s {
-		l2 := &cfg.Layer2s[i]
-		if l2.AcceptGratuitousARP == nil || *l2.AcceptGratuitousARP {
-			continue
-		}
-		all, err := os.ReadFile(procSysNetPath + "/ipv4/conf/all/arp_accept")
-		if err != nil {
-			return fmt.Errorf("error reading net.ipv4.conf.all.arp_accept: %w", err)
-		}
-		if v := strings.TrimSpace(string(all)); v != "0" {
-			return fmt.Errorf("cannot reject gratuitous ARP on VLAN %d: net.ipv4.conf.all.arp_accept is %s and overrides the bridge, set it to 0", l2.VlanID, v)
-		}
-		return nil // the global value is the same for every bridge
-	}
-	return nil
-}
-
 func (*Manager) configureBridge(intfName string, acceptGARP *bool) error {
 	safe, err := sanitizeIntfName(intfName)
 	if err != nil {
