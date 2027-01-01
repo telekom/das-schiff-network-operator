@@ -92,7 +92,10 @@ func TestSetEUIAutogenerationErrors(t *testing.T) {
 		t.Fatalf("addr_gen_mode of eth0 was modified: %q", got)
 	}
 
-	// A missing sysctl must not be created.
+	// A missing sysctl must not be created, even if the interface directory exists.
+	if err := os.MkdirAll(filepath.Join(dir, "ipv6", "conf", "missing0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := SetEUIAutogeneration("missing0", false); err == nil {
 		t.Fatal("expected error for interface without addr_gen_mode")
 	}
