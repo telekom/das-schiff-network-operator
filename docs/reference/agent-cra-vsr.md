@@ -27,15 +27,31 @@ be read, or when it has no entry for one of the `CRA_URL` endpoints. Entries for
 a port other than 22 use the `[host]:port` form:
 
 ```text
-[169.254.33.1]:830 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...
+[169.254.33.1]:830 ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB...
 ```
 
-Collect the key on the node with `ssh-keyscan -p 830 -t ed25519 169.254.33.1`
-and compare its fingerprint with the router's console before trusting it.
+Collect the key on the node with `ssh-keyscan -p 830 169.254.33.1` and compare its fingerprint with the router's console before trusting it.
 
 At every connect the client closes the connection before authentication when the
 router presents a host key that does not match the file, or an RSA host key
 shorter than 3072 bits.
+
+### Before the rollout
+
+The router must present a host key of at least 3072 bits (RSA), or an ECDSA or
+Ed25519 key. Check this on the node before you roll out the agent:
+
+```bash
+ssh-keyscan -p 830 169.254.33.1 2>/dev/null | ssh-keygen -lf -
+```
+
+The first column is the size of the key. If the router presents a shorter RSA
+key, the agent does not connect. Keep this order:
+
+1. Roll out the node image that gives the router a persistent host key and writes
+   it to the `known_hosts` file.
+2. Check the host key with the command above on every node.
+3. Roll out the agent.
 
 ## SSH algorithms
 
