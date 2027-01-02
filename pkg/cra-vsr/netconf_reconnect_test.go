@@ -22,11 +22,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/xml"
 	"fmt"
 	"net"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -57,6 +59,23 @@ type ncTestServer struct {
 	rpcs     int
 	sessions int
 	commits  [][]string
+	conns    []net.Conn
+
+	// The configurations it answers with: a commit turns running into applied.
+	startup, running, applied string
+	// hang leaves every RPC without an answer, like a router that is gone.
+	hang atomic.Bool
+}
+
+// restart drops all connections and comes back with the given running configuration.
+func (s *ncTestServer) restart(running string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.running = running
+	for _, conn := range s.conns {
+		_ = conn.Close()
+	}
+	s.conns = nil
 }
 
 func startNCTestServer(t *testing.T, srv *ncTestServer) *ncTestServer {
@@ -77,6 +96,13 @@ func startNCTestServer(t *testing.T, srv *ncTestServer) *ncTestServer {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
 	srv.addr = ln.Addr().String()
+	if srv.startup == "" {
+		srv.startup = ncTestConfig(t, manager.startup)
+	}
+	srv.running = srv.startup
+	if srv.applied == "" {
+		srv.applied = srv.startup
+	}
 
 	go func() {
 		for {
@@ -84,6 +110,9 @@ func startNCTestServer(t *testing.T, srv *ncTestServer) *ncTestServer {
 			if err != nil {
 				return
 			}
+			srv.mu.Lock()
+			srv.conns = append(srv.conns, conn)
+			srv.mu.Unlock()
 			go srv.serve(conn, cfg)
 		}
 	}()
@@ -161,11 +190,16 @@ func (s *ncTestServer) session(ch ssh.Channel, id int, idle *time.Timer) {
 			op = string(Replace)
 		case strings.Contains(msg, "<default-operation>merge<"):
 			op = string(Merge)
+		case strings.Contains(msg, ">ds:startup<"):
+			op = string(Startup)
+		case strings.Contains(msg, ">ds:running<"):
+			op = string(Running)
 		}
 
 		s.mu.Lock()
 		s.rpcs++
 		drop := s.drop != nil && s.drop(s.rpcs, op)
+		reply := "<ok/>"
 		if !drop {
 			switch op {
 			case string(Replace):
@@ -174,6 +208,11 @@ func (s *ncTestServer) session(ch ssh.Channel, id int, idle *time.Timer) {
 				candidate = append(candidate, string(Merge))
 			case "commit":
 				s.commits = append(s.commits, append([]string(nil), candidate...))
+				s.running = s.applied
+			case string(Startup):
+				reply = "<data>" + s.startup + "</data>"
+			case string(Running):
+				reply = "<data>" + s.running + "</data>"
 			}
 		}
 		s.mu.Unlock()
@@ -181,13 +220,16 @@ func (s *ncTestServer) session(ch ssh.Channel, id int, idle *time.Timer) {
 			_ = ch.Close()
 			return
 		}
+		if s.hang.Load() {
+			continue
+		}
 
 		var msgID string
 		if m := ncMessageID.FindStringSubmatch(msg); m != nil {
 			msgID = m[1]
 		}
-		fmt.Fprintf(ch, `<rpc-reply xmlns="urn:ietf:params:xml:ns:netconf:base:1.0" message-id="%s"><ok/></rpc-reply>%s`,
-			msgID, ncEOM)
+		fmt.Fprintf(ch, `<rpc-reply xmlns="urn:ietf:params:xml:ns:netconf:base:1.0" message-id="%s">%s</rpc-reply>%s`,
+			msgID, reply, ncEOM)
 	}
 }
 
@@ -205,6 +247,7 @@ func newNCTestManager(t *testing.T, addr string) *Manager {
 	m.startupXML = []byte(`<vrouter xmlns="urn:6wind:vrouter"/>`)
 	m.running = m.startup
 	m.nc = &Netconf{
+		lost:    make(chan struct{}, 1),
 		urls:    []string{addr},
 		timeout: 5 * time.Second,
 		sshConfig: &ssh.ClientConfig{
@@ -231,6 +274,25 @@ func TestNetconfSend_ReopensAfterIdleClose(t *testing.T) {
 	require.Equal(t, uint64(2), nc.opens)
 }
 
+// dropFirst drops the session at the first RPC with this operation.
+func dropFirst(op string) func(int, string) bool {
+	dropped := false
+	return func(_ int, got string) bool {
+		if got != op || dropped {
+			return false
+		}
+		dropped = true
+		return true
+	}
+}
+
+func ncTestConfig(t *testing.T, vrouter *VRouter) string {
+	t.Helper()
+	data, err := xml.Marshal(&VRouterConfig{VRouter: *vrouter})
+	require.NoError(t, err)
+	return string(data)
+}
+
 func TestApplyConfiguration_SessionDrop(t *testing.T) {
 	full := []string{string(Replace), string(Merge)}
 	for _, tt := range []struct {
@@ -248,7 +310,7 @@ func TestApplyConfiguration_SessionDrop(t *testing.T) {
 			// The merge is retried in a new session whose candidate lacks
 			// the replace; that candidate must not be committed.
 			name:     "drop between replace and merge",
-			drop:     func(rpcs int, _ string) bool { return rpcs == 2 },
+			drop:     dropFirst(string(Merge)),
 			sessions: 2,
 			commits:  [][]string{full},
 		},
@@ -256,7 +318,14 @@ func TestApplyConfiguration_SessionDrop(t *testing.T) {
 			// The commit is never retried in a new session; the whole
 			// sequence runs again there.
 			name:     "drop between merge and commit",
-			drop:     func(rpcs int, _ string) bool { return rpcs == 3 },
+			drop:     dropFirst("commit"),
+			sessions: 2,
+			commits:  [][]string{full},
+		},
+		{
+			// The router may have restarted with another startup config.
+			name:     "drop between reading the startup config and replace",
+			drop:     dropFirst(string(Replace)),
 			sessions: 2,
 			commits:  [][]string{full},
 		},

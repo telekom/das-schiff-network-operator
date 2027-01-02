@@ -19,20 +19,28 @@ package agent_cra_vsr //nolint:revive
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	networkv1alpha1 "github.com/telekom/das-schiff-network-operator/api/v1alpha1"
 	"github.com/telekom/das-schiff-network-operator/controllers/shared"
+	"github.com/telekom/das-schiff-network-operator/pkg/healthcheck"
 	reconcilervsr "github.com/telekom/das-schiff-network-operator/pkg/reconciler/agent-cra-vsr"
 )
 
-const requeueTime = 10 * time.Minute
+const (
+	requeueTime      = 10 * time.Minute
+	sessionLostDelay = time.Second
+)
 
 // NodeNetworkConfigReconciler reconciles a NodeNetworkConfig object.
 type NodeNetworkConfigReconciler struct {
@@ -40,6 +48,9 @@ type NodeNetworkConfigReconciler struct {
 	Scheme *runtime.Scheme
 
 	Reconciler *reconcilervsr.NodeNetworkConfigReconciler
+
+	// SessionLost triggers a reconciliation when the router closed the session.
+	SessionLost <-chan struct{}
 }
 
 //+kubebuilder:rbac:groups=network.t-caas.telekom.com,resources=nodenetworkconfigs,verbs=get;list;watch;create;update;patch;delete
@@ -73,10 +84,28 @@ func (r *NodeNetworkConfigReconciler) Reconcile(ctx context.Context, _ ctrl.Requ
 	return ctrl.Result{RequeueAfter: requeueTime}, nil
 }
 
+// watchSession enqueues a reconciliation for each lost session, at most one per
+// sessionLostDelay so that a router that keeps closing sessions causes no busy loop.
+func (r *NodeNetworkConfigReconciler) watchSession(ctx context.Context, queue workqueue.TypedRateLimitingInterface[ctrl.Request]) error {
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-r.SessionLost:
+				// Reconcile ignores the request: there is one config per node.
+				queue.AddAfter(ctrl.Request{NamespacedName: types.NamespacedName{Name: os.Getenv(healthcheck.NodenameEnv)}}, sessionLostDelay)
+			}
+		}
+	}()
+	return nil
+}
+
 // SetupWithManager sets up the controller with the Manager.
 func (r *NodeNetworkConfigReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	err := ctrl.NewControllerManagedBy(mgr).
 		For(&networkv1alpha1.NodeNetworkConfig{}, builder.WithPredicates(shared.BuildConfigPredicates())).
+		WatchesRawSource(source.Func(r.watchSession)).
 		Complete(r)
 	if err != nil {
 		return fmt.Errorf("error creating controller: %w", err)

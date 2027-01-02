@@ -29,8 +29,8 @@ import (
 )
 
 // TestManager_ScrapesDoNotInterleaveWithApply runs metrics scrapes and applies
-// concurrently on one session and checks that no RPC lands between the reset,
-// merge and commit of an apply. Run it with -race as well: without the session
+// concurrently on one session and checks that no RPC lands between the
+// requests of an apply. Run it with -race as well: without the session
 // lock the detector also reports the unguarded m.running.
 func TestManager_ScrapesDoNotInterleaveWithApply(t *testing.T) {
 	var ops []string // guarded by the server's mu, which calls drop
@@ -62,10 +62,10 @@ func TestManager_ScrapesDoNotInterleaveWithApply(t *testing.T) {
 
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
-	require.Len(t, ops, 2*applies*3+2*scrapes)
+	require.Len(t, ops, 2*applies*6+2*scrapes)
 	for i, op := range ops {
-		if op == string(Replace) {
-			require.Equal(t, []string{string(Replace), string(Merge), "commit"}, ops[i:i+3], "apply at RPC %d was interleaved", i)
+		if op == string(Startup) {
+			require.Equal(t, []string{string(Running), string(Startup), string(Replace), string(Merge), "commit", string(Running)}, ops[i-1:i+5], "apply at RPC %d was interleaved", i)
 		}
 	}
 }

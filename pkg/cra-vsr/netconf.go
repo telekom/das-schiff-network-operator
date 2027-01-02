@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -91,12 +92,32 @@ type Netconf struct {
 	timeout   time.Duration
 	sshConfig *ssh.ClientConfig
 	urls      []string
+	lost      chan struct{} // see Manager.SessionLost
+}
+
+// watchedTransport reports the end of an established session: the session closes
+// its transport as soon as the connection breaks, also while no request runs.
+type watchedTransport struct {
+	*ncssh.Transport
+	established atomic.Bool
+	lost        chan<- struct{}
+}
+
+func (t *watchedTransport) Close() error {
+	if t.established.Load() {
+		select {
+		case t.lost <- struct{}{}:
+		default: // already signaled
+		}
+	}
+	return t.Transport.Close() //nolint:wrapcheck // plain decorator
 }
 
 func NewNetconf(urls []string, user, pwd string, timeout time.Duration) *Netconf {
 	return &Netconf{
 		urls:    urls,
 		timeout: timeout,
+		lost:    make(chan struct{}, 1),
 		sshConfig: &ssh.ClientConfig{
 			User: user,
 			Auth: []ssh.AuthMethod{
@@ -127,11 +148,13 @@ func (nc *Netconf) Open(ctx context.Context) error {
 			continue
 		}
 
-		nc.session, err = netconf.NewSession(transport)
+		watched := &watchedTransport{Transport: transport, lost: nc.lost}
+		nc.session, err = netconf.NewSession(watched)
 		if err != nil {
 			return fmt.Errorf("failed to open netconf session on %s: %w", url, err)
 		}
 		nc.opens++
+		watched.established.Store(true)
 
 		return nil
 	}
@@ -157,6 +180,12 @@ func (nc *Netconf) Send(ctx context.Context, req, rep any) error {
 			return nil
 		}
 
+		if errors.Is(err, context.DeadlineExceeded) {
+			// The router may be gone without closing the connection. The next
+			// request opens a new session instead of waiting here again.
+			nc.drop(ctx)
+		}
+
 		if !errors.Is(err, io.EOF) && !errors.Is(err, netconf.ErrClosed) {
 			return fmt.Errorf("netconf request failed with: %w", err)
 		}
@@ -174,6 +203,14 @@ func (nc *Netconf) Send(ctx context.Context, req, rep any) error {
 	}
 
 	return fmt.Errorf("all netconf request sending attempts failed")
+}
+
+// drop closes a session that no longer answers.
+func (nc *Netconf) drop(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	nc.session.Close(ctx)
+	nc.session = nil
 }
 
 func (nc *Netconf) Get(ctx context.Context, ds Datastore, filter string) ([]byte, error) {
@@ -199,7 +236,7 @@ func (nc *Netconf) GetUnmarshal(ctx context.Context, ds Datastore, filter string
 	}
 
 	if err := xml.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("failed to un-marshal netconf data=%s: %w", data, err)
+		return fmt.Errorf("failed to un-marshal netconf data (%d bytes): %w", len(data), err)
 	}
 
 	return nil

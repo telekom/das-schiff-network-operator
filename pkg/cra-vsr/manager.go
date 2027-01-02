@@ -23,6 +23,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 
@@ -80,6 +81,7 @@ type Manager struct {
 	KpiNSName    string
 	startup      *VRouter
 	running      *VRouter
+	applied      map[string]bool // configNames of the router after the last apply
 	nc           *Netconf
 	featureFlags FeatureFlags
 }
@@ -134,16 +136,8 @@ func NewManager(
 		return nil, err
 	}
 
-	m.startupXML, err = m.nc.Get(ctx, Startup, "/config")
-	if err != nil {
+	if err := m.loadStartup(ctx); err != nil {
 		return nil, err
-	}
-
-	m.startup = &VRouter{}
-	if err := xml.Unmarshal(m.startupXML, m.startup); err != nil {
-		return nil, fmt.Errorf(
-			"failed to un-marshal startup config=%s: %w",
-			m.startupXML, err)
 	}
 
 	m.running = &VRouter{}
@@ -152,6 +146,8 @@ func NewManager(
 		return nil, err
 	}
 
+	// The names stay as they are until the agent restarts, so that the metrics
+	// can read them without the lock.
 	m.WorkNSName, err = m.findWorkNSName(m.startup)
 	if err != nil {
 		return nil, err
@@ -176,6 +172,39 @@ func (m *Manager) lock(ctx context.Context) error {
 
 func (m *Manager) unlock() {
 	<-m.session
+}
+
+// loadStartup reads the startup configuration, the base of every apply. Except
+// in NewManager, the caller holds the lock.
+func (m *Manager) loadStartup(ctx context.Context) error {
+	startup := &VRouter{}
+	data, err := m.nc.Get(ctx, Startup, "/config")
+	if err != nil {
+		return err
+	}
+	if err := xml.Unmarshal(data, startup); err != nil {
+		return fmt.Errorf("failed to un-marshal startup config (%d bytes): %w", len(data), err)
+	}
+	if _, err := m.findWorkNSName(startup); err != nil {
+		return fmt.Errorf("startup configuration is not complete: %w", err)
+	}
+
+	m.startupXML = data
+	m.startup = startup
+	return nil
+}
+
+// loadRunning reads the running configuration. It fails while a booting router
+// has not loaded its base configuration yet. The caller holds the lock.
+func (m *Manager) loadRunning(ctx context.Context) (*VRouter, error) {
+	running := &VRouter{}
+	if err := m.nc.GetUnmarshal(ctx, Running, "/config", running); err != nil {
+		return nil, err
+	}
+	if _, err := m.findWorkNSName(running); err != nil {
+		return nil, fmt.Errorf("router is not ready: %w", err)
+	}
+	return running, nil
 }
 
 func (m *Manager) detectSegmentationOffloadSupport(ctx context.Context) {
@@ -208,6 +237,9 @@ func (m *Manager) findWorkNSName(vrouter *VRouter) (string, error) {
 			}
 		}
 		for _, vrf := range ns.VRFs {
+			if vrf.Interfaces == nil {
+				continue // not loaded yet
+			}
 			for _, infra := range vrf.Interfaces.Infras {
 				if infra.Name == m.baseConfig.TrunkInterfaceName {
 					return ns.Name, nil
@@ -254,19 +286,12 @@ func (m *Manager) ApplyConfiguration(
 	}
 	defer m.unlock()
 
-	// makeVRouter reads m.running, so it runs under the lock as well.
-	vrouter, err := m.makeVRouter(nodeCfg, keepSendRedirects)
-	if err != nil {
-		return err
-	}
-
 	for range maxApplyAttempts {
-		reopened, err := m.apply(ctx, vrouter)
+		reopened, err := m.apply(ctx, nodeCfg, keepSendRedirects)
 		if err != nil {
 			return err
 		}
 		if !reopened {
-			m.running = vrouter
 			return nil
 		}
 		m.logger.Info("NETCONF session was re-opened during apply, restarting the edit sequence")
@@ -275,19 +300,31 @@ func (m *Manager) ApplyConfiguration(
 	return fmt.Errorf("NETCONF session was re-opened during each of %d apply attempts", maxApplyAttempts)
 }
 
-// apply resets the candidate to the startup config, merges the vrouter and
+// apply resets the candidate to the startup config, merges the node config and
 // commits. Send re-opens a dropped session and retries the request there, but
-// the edits of the old session may not be in the candidate of the new one.
-// apply therefore commits only on the session that made both edits and
-// reports reopened=true, without committing, when the session changed after
-// the reset or closed during the commit. The sequence is idempotent, so the
-// caller simply runs it again.
-func (m *Manager) apply(ctx context.Context, vrouter *VRouter) (reopened bool, err error) {
-	if err := m.nc.Edit(ctx, Candidate, Replace, m.startupXML); err != nil {
+// the edits of the old session may not be in the candidate of the new one, and
+// the router may have restarted with another startup config. apply therefore
+// commits only on the session that saw a ready router, read the startup config
+// and made both edits. It reports reopened=true, without committing, when the
+// session changed on the way or closed during the commit. The sequence is
+// idempotent, so the caller simply runs it again.
+func (m *Manager) apply(ctx context.Context, nodeCfg *v1alpha1.NodeNetworkConfigSpec, keepSendRedirects bool) (reopened bool, err error) {
+	if _, err := m.loadRunning(ctx); err != nil {
 		return false, err
 	}
 	opens := m.nc.opens
 
+	if err := m.loadStartup(ctx); err != nil {
+		return false, err
+	}
+	vrouter, err := m.makeVRouter(nodeCfg, keepSendRedirects)
+	if err != nil {
+		return false, err
+	}
+
+	if err := m.nc.Edit(ctx, Candidate, Replace, m.startupXML); err != nil {
+		return false, err
+	}
 	if err := m.nc.Edit(ctx, Candidate, Merge, &VRouterConfig{VRouter: *vrouter}); err != nil {
 		return false, err
 	}
@@ -295,7 +332,82 @@ func (m *Manager) apply(ctx context.Context, vrouter *VRouter) (reopened bool, e
 		return true, nil
 	}
 
-	return m.nc.commitOnce(ctx)
+	if lost, err := m.nc.commitOnce(ctx); lost || err != nil {
+		return lost, err
+	}
+	m.running = vrouter
+
+	// Only the session that committed shows what the apply left behind. Without
+	// this list, ConfigPresent asks for another apply.
+	m.applied = nil
+	running, err := m.loadRunning(ctx)
+	if err != nil || m.nc.opens != opens {
+		m.logger.Info("could not read back the applied configuration", "error", err)
+		return false, nil
+	}
+	m.applied = configNames(running)
+	return false, nil
+}
+
+// SessionLost signals that an open NETCONF session was closed, for example by a
+// restart of the router.
+func (m *Manager) SessionLost() <-chan struct{} {
+	return m.nc.lost
+}
+
+// ConfigPresent reports whether the router still has every named object
+// (interface, VRF, route map, ...) it had after the last ApplyConfiguration. A
+// restarted router has only its startup configuration. It fails while the
+// router is away or not ready for an apply.
+func (m *Manager) ConfigPresent(ctx context.Context) (bool, error) {
+	if err := m.lock(ctx); err != nil {
+		return false, err
+	}
+	defer m.unlock()
+
+	running, err := m.loadRunning(ctx)
+	if err != nil {
+		return false, err
+	}
+	if m.applied == nil {
+		return false, nil
+	}
+	names := configNames(running)
+	for name := range m.applied {
+		if !names[name] {
+			m.logger.Info("router lost its configuration", "missing", name)
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// configNames lists the path of every list entry with a name in a configuration.
+func configNames(vrouter *VRouter) map[string]bool {
+	names := map[string]bool{}
+	var walk func(path string, v reflect.Value)
+	walk = func(path string, v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Pointer:
+			if !v.IsNil() {
+				walk(path, v.Elem())
+			}
+		case reflect.Slice:
+			for i := range v.Len() {
+				walk(path, v.Index(i))
+			}
+		case reflect.Struct:
+			if name := v.FieldByName("Name"); name.IsValid() && name.Kind() == reflect.String {
+				path += "[" + name.String() + "]"
+				names[path] = true
+			}
+			for i := range v.NumField() {
+				walk(path+"/"+v.Type().Field(i).Name, v.Field(i))
+			}
+		}
+	}
+	walk("", reflect.ValueOf(vrouter))
+	return names
 }
 
 func (m *Manager) makeVRouter(nodeCfg *v1alpha1.NodeNetworkConfigSpec, keepSendRedirects bool) (*VRouter, error) {
@@ -539,7 +651,14 @@ func (m *Manager) GetKPIMetrics(ctx context.Context) ([]byte, error) {
 		return nil, fmt.Errorf("KPI metrics have not been enabled in vsr")
 	}
 
+	if err := m.lock(ctx); err != nil {
+		return nil, fmt.Errorf("get KPI metrics: %w", err)
+	}
 	ns := LookupNS(m.startup, m.KpiNSName)
+	m.unlock()
+	if ns == nil || ns.KPI == nil || ns.KPI.Telegraf == nil {
+		return nil, fmt.Errorf("KPI metrics are no longer enabled in vsr")
+	}
 	if len(ns.KPI.Telegraf.Clients) == 0 {
 		return nil, fmt.Errorf("KPI metrics are not exported by vsr")
 	}

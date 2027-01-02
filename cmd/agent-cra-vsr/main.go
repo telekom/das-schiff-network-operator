@@ -195,9 +195,10 @@ func setupReconcilers(
 	}
 
 	if err = (&controllervsr.NodeNetworkConfigReconciler{
-		Client:     mgr.GetClient(),
-		Scheme:     mgr.GetScheme(),
-		Reconciler: r,
+		Client:      mgr.GetClient(),
+		Scheme:      mgr.GetScheme(),
+		Reconciler:  r,
+		SessionLost: craManager.SessionLost(),
 	}).SetupWithManager(mgr); err != nil {
 		return nil, fmt.Errorf("unable to create NodeConfig controller: %w", err)
 	}
