@@ -24,6 +24,18 @@ import (
 	nc "github.com/telekom/das-schiff-network-operator/api/v1alpha1/network-connector"
 )
 
+func garpTestScheme(t *testing.T) *runtime.Scheme {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := nc.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	return scheme
+}
+
 // createGARPPolicy creates the objects of config/management/garp_validation_policy.yaml.
 func createGARPPolicy(ctx context.Context, t *testing.T, admin client.Client, scheme *runtime.Scheme) {
 	t.Helper()
@@ -75,13 +87,7 @@ func TestManagementGARPPolicyEnforcesAdminGroup(t *testing.T) {
 		}
 	})
 
-	scheme := runtime.NewScheme()
-	if err := clientgoscheme.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	if err := nc.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
+	scheme := garpTestScheme(t)
 	admin, err := client.New(cfg, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
