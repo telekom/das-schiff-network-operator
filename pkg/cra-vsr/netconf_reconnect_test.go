@@ -68,6 +68,8 @@ type ncTestServer struct {
 	startup, running, applied string
 	// hang leaves every RPC without an answer, like a router that is gone.
 	hang atomic.Bool
+	// stall stops every reply in the middle and keeps the connection open.
+	stall atomic.Bool
 }
 
 // restart drops all connections and comes back with the given running configuration.
@@ -227,12 +229,18 @@ func (s *ncTestServer) session(ch ssh.Channel, id int, idle *time.Timer) {
 			continue
 		}
 
+		end := ncEOM
+		if s.stall.Load() {
+			// Longer than the read buffer: the client only gets a reply once that is full.
+			reply, end = "<data>"+strings.Repeat("x", 1<<16), ""
+		}
+
 		var msgID string
 		if m := ncMessageID.FindStringSubmatch(msg); m != nil {
 			msgID = m[1]
 		}
 		fmt.Fprintf(ch, `<rpc-reply xmlns="urn:ietf:params:xml:ns:netconf:base:1.0" message-id="%s">%s</rpc-reply>%s`,
-			msgID, reply, ncEOM)
+			msgID, reply, end)
 	}
 }
 

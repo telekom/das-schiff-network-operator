@@ -144,6 +144,36 @@ func TestApplyConfiguration_UnknownCommitOutcome(t *testing.T) {
 	}
 }
 
+// A reply that stops in the middle must not hold the session lock for ever.
+func TestSend_EndsAStalledReply(t *testing.T) {
+	for name, request := range map[string]func(context.Context, *Manager) error{
+		"read":   func(ctx context.Context, m *Manager) error { _, err := m.ConfigPresent(ctx); return err },
+		opCommit: func(ctx context.Context, m *Manager) error { _, err := m.nc.commitOnce(ctx); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, m := startRestartTestServer(t)
+			m.nc.timeout = time.Second
+			requirePresent(t, m, false)
+
+			srv.stall.Store(true)
+			done := make(chan error, 1)
+			go func() { done <- request(context.Background(), m) }()
+			select {
+			case err := <-done:
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+			case <-time.After(5 * time.Second):
+				require.FailNow(t, "the request is still blocked")
+			}
+			srv.stall.Store(false)
+
+			requirePresent(t, m, false)
+			sessions, _ := srv.stats()
+			require.Equal(t, 2, sessions, "the next request uses a new session")
+			require.Len(t, m.SessionLost(), 1)
+		})
+	}
+}
+
 func TestNewNetconf_ConnectTimeout(t *testing.T) {
 	require.Equal(t, connectTimeout, NewNetconf(nil, "", "", time.Minute).sshConfig.Timeout)
 }
