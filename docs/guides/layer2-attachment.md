@@ -51,6 +51,21 @@ itself is decided only by `interfaceRef`.
     agents) and host L2 plumbing (`NodeNetplanConfig` → netplan/hbn-l2 agent)
     are split in *both* modes.
 
+!!! note "CRA-VSR does not send ICMP redirects"
+    The CRA-VSR agent sets `network-stack ipv4 send-redirects false` on every
+    bridge, VXLAN, VLAN, GRE and GRETap interface it creates, so the router does
+    not steer hosts on the segment to another next hop. On the router the
+    interface value decides. The system-wide value is only the default for
+    interfaces without a value of their own, such as the trunk and the physical
+    interfaces. Set it (`/ system network-stack ipv4 send-redirects false`) in the
+    router's initial configuration to cover them as well. Transitional opt-out:
+    `NWOP_SEND_REDIRECTS=true` on the agent DaemonSet omits the leaf, so the
+    interface follows the system-wide value.
+    After an agent upgrade or a change of the variable, the restarted agent
+    applies the node's existing configuration once more, so the setting reaches
+    interfaces that already exist. A restored configuration keeps the setting it
+    was applied with.
+
 ## Prerequisites
 
 Before creating a `Layer2Attachment` you need:

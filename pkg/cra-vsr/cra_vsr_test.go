@@ -488,7 +488,7 @@ var _ = Describe("CRA-VSR", func() {
 			},
 		}
 
-		generated, err := manager.makeVRouter(&nodeConfig.Spec)
+		generated, err := manager.makeVRouter(&nodeConfig.Spec, false)
 		Expect(err).ToNot(HaveOccurred())
 		generated.Sort()
 		generatedXML, err := xml.MarshalIndent(
@@ -525,7 +525,7 @@ var _ = Describe("CRA-VSR", func() {
 				},
 			}
 
-			generated, err := manager.makeVRouter(nodeSpec)
+			generated, err := manager.makeVRouter(nodeSpec, false)
 			Expect(err).ToNot(HaveOccurred())
 
 			ns := findNamespace(generated, manager.WorkNSName)
@@ -550,7 +550,7 @@ var _ = Describe("CRA-VSR", func() {
 				},
 			}
 
-			generated, err := manager.makeVRouter(nodeSpec)
+			generated, err := manager.makeVRouter(nodeSpec, false)
 			Expect(err).ToNot(HaveOccurred())
 
 			ns := findNamespace(generated, manager.WorkNSName)
@@ -581,7 +581,7 @@ var _ = Describe("CRA-VSR", func() {
 				},
 			}
 
-			generated, err := manager.makeVRouter(nodeSpec)
+			generated, err := manager.makeVRouter(nodeSpec, false)
 			Expect(err).ToNot(HaveOccurred())
 
 			ns := findNamespace(generated, manager.WorkNSName)
@@ -634,7 +634,7 @@ var _ = Describe("CRA-VSR", func() {
 		manager.baseConfig.MgmtInterfaceName = "oam0"
 		defer func() { manager.baseConfig.MgmtInterfaceName = prevMgmtInterface }()
 
-		generated, err := manager.makeVRouter(&nodeConfig.Spec)
+		generated, err := manager.makeVRouter(&nodeConfig.Spec, false)
 		Expect(err).ToNot(HaveOccurred())
 
 		ns := findNamespace(generated, manager.WorkNSName)
@@ -698,7 +698,7 @@ var _ = Describe("CRA-VSR", func() {
 			},
 		}
 
-		generated, err := manager.makeVRouter(nodeSpec)
+		generated, err := manager.makeVRouter(nodeSpec, false)
 		Expect(err).ToNot(HaveOccurred())
 
 		ns := findNamespace(generated, manager.WorkNSName)

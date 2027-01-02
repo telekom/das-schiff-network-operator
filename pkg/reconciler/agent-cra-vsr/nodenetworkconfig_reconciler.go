@@ -37,10 +37,17 @@ type CRAVSRConfigApplier struct {
 
 // ApplyConfig applies the network configuration using CRA-VSR manager.
 func (a *CRAVSRConfigApplier) ApplyConfig(ctx context.Context, cfg *v1alpha1.NodeNetworkConfig) error {
-	if err := a.craManager.ApplyConfiguration(ctx, resolveGratuitousARP(cfg, a.logger)); err != nil {
+	keepSendRedirects := cra.KeepSendRedirects(cfg.Annotations[common.AppliedStateAnnotation])
+	if err := a.craManager.ApplyConfiguration(ctx, resolveGratuitousARP(cfg, a.logger), keepSendRedirects); err != nil {
 		return fmt.Errorf("error applying cra configuration: %w", err)
 	}
 	return nil
+}
+
+// appliedStateID covers every policy and environment override that changes how
+// the CRA-VSR agent renders an unchanged NodeNetworkConfig.
+func appliedStateID() string {
+	return garp.AppliedStateID() + " " + cra.SendRedirectsStateID()
 }
 
 // resolveGratuitousARP returns the spec of cfg with the effective gratuitous ARP
@@ -81,7 +88,7 @@ func NewNodeNetworkConfigReconciler(
 		common.ReconcilerOptions{
 			RestoreOnReconcileFailure: false, // VSR cannot commit invalid configs
 			LocalASN:                  craManager.LocalASN(),
-			AppliedStateID:            garp.AppliedStateID(),
+			AppliedStateID:            appliedStateID(),
 		},
 	)
 	if err != nil {

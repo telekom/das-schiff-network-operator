@@ -236,6 +236,9 @@
           <mac-address>02:54:0a:32:00:0a</mac-address>
         </ethernet>
         <network-stack>
+          <ipv4>
+            <send-redirects>false</send-redirects>
+          </ipv4>
           <ipv6>
             <address-generation-mode>no-link-local</address-generation-mode>
           </ipv6>
@@ -253,6 +256,9 @@
           <mac-address>02:54:0a:32:00:0a</mac-address>
         </ethernet>
         <network-stack>
+          <ipv4>
+            <send-redirects>false</send-redirects>
+          </ipv4>
           <ipv6>
             <address-generation-mode>no-link-local</address-generation-mode>
           </ipv6>
@@ -270,6 +276,9 @@
           <mac-address>02:54:0a:32:00:0a</mac-address>
         </ethernet>
         <network-stack>
+          <ipv4>
+            <send-redirects>false</send-redirects>
+          </ipv4>
           <ipv6>
             <address-generation-mode>no-link-local</address-generation-mode>
           </ipv6>
@@ -287,6 +296,9 @@
           <mac-address>02:54:0a:32:00:0a</mac-address>
         </ethernet>
         <network-stack>
+          <ipv4>
+            <send-redirects>false</send-redirects>
+          </ipv4>
           <ipv6>
             <address-generation-mode>no-link-local</address-generation-mode>
           </ipv6>
@@ -301,6 +313,9 @@
         <tso-enabled>false</tso-enabled>
         <gso-enabled>false</gso-enabled>
         <network-stack>
+          <ipv4>
+            <send-redirects>false</send-redirects>
+          </ipv4>
           <ipv6>
             <address-generation-mode>no-link-local</address-generation-mode>
           </ipv6>
@@ -314,6 +329,9 @@
         <tso-enabled>true</tso-enabled>
         <gso-enabled>true</gso-enabled>
         <network-stack>
+          <ipv4>
+            <send-redirects>false</send-redirects>
+          </ipv4>
           <ipv6>
             <address-generation-mode>no-link-local</address-generation-mode>
           </ipv6>
@@ -502,6 +520,11 @@
           <key>
             <both>34</both>
           </key>
+          <network-stack>
+            <ipv4>
+              <send-redirects>false</send-redirects>
+            </ipv4>
+          </network-stack>
         </gre>
         <gre xmlns="urn:6wind:vrouter/gre">
           <name>gre.cluster6</name>
@@ -512,12 +535,22 @@
           <key>
             <both>35</both>
           </key>
+          <network-stack>
+            <ipv4>
+              <send-redirects>false</send-redirects>
+            </ipv4>
+          </network-stack>
         </gre>
         <gretap xmlns="urn:6wind:vrouter/gretap">
           <name>gretap1</name>
           <local>3.3.4.2</local>
           <remote>3.3.3.1</remote>
           <mtu>1500</mtu>
+          <network-stack>
+            <ipv4>
+              <send-redirects>false</send-redirects>
+            </ipv4>
+          </network-stack>
         </gretap>
         <loopback xmlns="urn:6wind:vrouter/loopback">
           <name>lo.cluster</name>
@@ -667,6 +700,9 @@
             <hairpin>true</hairpin>
           </link-interface>
           <network-stack>
+            <ipv4>
+              <send-redirects>false</send-redirects>
+            </ipv4>
             <ipv6>
               <address-generation-mode>no-link-local</address-generation-mode>
             </ipv6>
@@ -700,6 +736,7 @@
           <network-stack>
             <ipv4>
               <arp-accept-gratuitous>never</arp-accept-gratuitous>
+              <send-redirects>false</send-redirects>
             </ipv4>
             <ipv6>
               <accept-duplicate-address-detection>never</accept-duplicate-address-detection>
@@ -738,6 +775,7 @@
           <network-stack>
             <ipv4>
               <arp-accept-gratuitous>never</arp-accept-gratuitous>
+              <send-redirects>false</send-redirects>
             </ipv4>
             <ipv6>
               <accept-duplicate-address-detection>never</accept-duplicate-address-detection>
@@ -882,6 +920,9 @@
             <hairpin>true</hairpin>
           </link-interface>
           <network-stack>
+            <ipv4>
+              <send-redirects>false</send-redirects>
+            </ipv4>
             <ipv6>
               <address-generation-mode>no-link-local</address-generation-mode>
             </ipv6>

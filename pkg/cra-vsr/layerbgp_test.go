@@ -60,7 +60,7 @@ func TestVRFImportRouteMaps(t *testing.T) {
 				}
 				mgr := *manager
 				mgr.running = mgr.startup
-				generated, err := mgr.makeVRouter(spec)
+				generated, err := mgr.makeVRouter(spec, false)
 				require.NoError(t, err)
 				assertVRFImportRouteMaps(t, generated, mgr.WorkNSName, tc.imports)
 			})
@@ -168,7 +168,7 @@ func TestMultiVRFLayer2StaticRoutes(t *testing.T) {
 
 	mgr := *manager
 	mgr.running = mgr.startup
-	generated, err := mgr.makeVRouter(spec)
+	generated, err := mgr.makeVRouter(spec, false)
 	require.NoError(t, err)
 	data, err := xml.Marshal(VRouterConfig{VRouter: *generated})
 	require.NoError(t, err)
