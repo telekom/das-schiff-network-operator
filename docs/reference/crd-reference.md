@@ -527,6 +527,26 @@ _Appears in:_
 | `virtualFunctionCount` _integer_ | VirtualFunctionCount is the number of SR-IOV virtual functions to create. |  | Minimum: 1 <br />Optional: \{\} <br /> |
 
 
+
+
+#### GratuitousARPSegment
+
+
+
+GratuitousARPSegment is the VLAN/VNI pair of a Network segment. Nil fields
+preserve whether the Network had that field set.
+
+
+
+_Appears in:_
+- [GratuitousARPApproval](#gratuitousarpapproval)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `vlan` _integer_ |  |  |  |
+| `vni` _integer_ |  |  |  |
+
+
 #### IPNetwork
 
 
@@ -725,7 +745,7 @@ _Appears in:_
 | `disableAnycast` _boolean_ | DisableAnycast disables the anycast gateway. |  | Optional: \{\} <br /> |
 | `disableNeighborSuppression` _boolean_ | DisableNeighborSuppression disables neighbor suppression. |  | Optional: \{\} <br /> |
 | `disableSegmentation` _boolean_ | DisableSegmentation disables TX/RX segmentation offload on the interface. |  | Optional: \{\} <br /> |
-| `acceptGratuitousARP` _boolean_ | AcceptGratuitousARP makes the bridge accept gratuitous ARP on the nodes this<br />attachment selects, for setups that move a virtual IP by gratuitous ARP,<br />for example keepalived. When unset, the agent default applies: CRA-VSR<br />rejects gratuitous ARP, CRA-FRR accepts it, and NWOP_L2_ACCEPT_GARP on the<br />agent overrides both. Creating an attachment with true, changing it to<br />true, or changing nodeSelector while it is true requires membership in an<br />administrator group (operator flag --garp-admin-groups, default<br />system:masters). Changing the referenced Network's spec.vlan or spec.vni<br />also requires an administrator group so the opt-in cannot follow the<br />Network to a different bridge. |  | Optional: \{\} <br /> |
+| `acceptGratuitousARP` _boolean_ | AcceptGratuitousARP makes the bridge accept gratuitous ARP on the nodes this<br />attachment selects, for setups that move a virtual IP by gratuitous ARP,<br />for example keepalived. When unset, the agent default applies: CRA-VSR<br />rejects gratuitous ARP, CRA-FRR accepts it, and NWOP_L2_ACCEPT_GARP on the<br />agent overrides both. Creating an attachment with true, changing it to<br />true, or changing nodeSelector while it is true requires membership in an<br />administrator group (operator flag --garp-admin-groups, default<br />system:masters). The referenced Network's VLAN and VNI are recorded when<br />the opt-in is approved, and the opt-in stays disabled while the Network is<br />missing or resolves to a different segment. Changing the referenced<br />Network's spec.vlan or spec.vni also requires an administrator group so<br />the opt-in cannot follow the Network to a different bridge. |  | Optional: \{\} <br /> |
 | `sriov` _[SRIOVConfig](#sriovconfig)_ | SRIOV is the SR-IOV configuration. When set, the CRA agent skips<br />VXLAN/VLAN bridge setup and configures VF passthrough instead. |  | Optional: \{\} <br /> |
 | `nodeIPs` _[NodeIPConfig](#nodeipconfig)_ | NodeIPs is the node IP assignment configuration. |  | Optional: \{\} <br /> |
 
@@ -846,8 +866,8 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `ipv4` _[IPNetwork](#ipnetwork)_ | IPv4 is the IPv4 address pool for this network. The CIDR must be the<br />network address (host bits zero), e.g. "198.51.100.224/27" — not an<br />authored host address like "198.51.100.225/27". The anycast gateway is<br />derived as the first usable host (network address + 1). |  | Optional: \{\} <br /> |
 | `ipv6` _[IPNetwork](#ipnetwork)_ | IPv6 is the IPv6 address pool for this network. The CIDR must be the<br />network address (host bits zero), e.g. "2001:db8::/64". |  | Optional: \{\} <br /> |
-| `vlan` _integer_ | VLAN is the VLAN ID for this network. Changing it or VNI on an existing<br />Network requires membership in an administrator group, because a<br />gratuitous ARP opt-in on an attachment follows this Network's segment. |  | Maximum: 4094 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `vni` _integer_ | VNI is the VXLAN Network Identifier for this network.<br />In BM4X (bare-metal) mode without SR-IOV, the VNI is provided by the<br />service integration engineer. The node VTEP IP comes from the underlay,<br />not from this CRD. Changing it or VLAN on an existing Network requires<br />membership in an administrator group. |  | Maximum: 1.6777215e+07 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `vlan` _integer_ | VLAN is the VLAN ID for this network. Changing it or VNI on an existing<br />Network requires membership in an administrator group, even when no<br />attachment opts in and also on CRA-FRR clusters. This prevents a<br />gratuitous ARP opt-in from moving to a different segment and is an API<br />authorization change: configure the operator's --garp-admin-groups and<br />the management-cluster policy groups before upgrading. |  | Maximum: 4094 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `vni` _integer_ | VNI is the VXLAN Network Identifier for this network.<br />In BM4X (bare-metal) mode without SR-IOV, the VNI is provided by the<br />service integration engineer. The node VTEP IP comes from the underlay,<br />not from this CRD. Changing it or VLAN on an existing Network requires<br />membership in an administrator group, even when no attachment opts in. |  | Maximum: 1.6777215e+07 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 
 
 #### NetworkStatus

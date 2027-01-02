@@ -217,9 +217,20 @@ spec:
     changing `id`/`vni` while it stays enabled requires membership in an
     administrator group configured with the operator flag `--garp-admin-groups`
     (default `system:masters`). The shipped
-    `layer2networkconfiguration-editor-role` alone is not sufficient. The
-    CRA-VSR default changes when the new agent DaemonSet rolls out, not through
-    a `NetworkConfigRevision` canary.
+    `layer2networkconfiguration-editor-role` alone is not sufficient.
+
+    !!! warning "API authorization change also applies to CRA-FRR"
+        These administrator-group checks are API authorization changes separate
+        from the CRA-VSR runtime default, so they also apply on CRA-FRR clusters.
+        On the intent API, changing a `Network`'s `spec.vlan` or `spec.vni`
+        requires the same group membership even when no attachment opts in.
+        Before upgrading, add existing editor and provisioning-automation groups
+        to `--garp-admin-groups` (and update the literal `'system:masters'`
+        expressions in `config/management/garp_validation_policy.yaml` on
+        management clusters; see the [Layer2Attachment guide](../guides/layer2-attachment.md)).
+        Otherwise those updates are denied after the upgrade. The
+        CRA-VSR default changes when the new agent DaemonSet rolls out, not
+        through a `NetworkConfigRevision` canary.
     When the agent starts with another gratuitous ARP policy (first start of
     this release, or a changed `NWOP_L2_ACCEPT_GARP`), it applies its unchanged
     `NodeNetworkConfig` once more, so existing bridges take the new setting

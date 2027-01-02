@@ -34,14 +34,18 @@ var (
 	outboundlog = logf.Log.WithName("outbound-resource")
 )
 
-// SetupWebhookWithManager registers the Layer2Attachment webhook with the controller manager.
+// SetupWebhookWithManager registers the Layer2Attachment webhooks with the controller manager.
 func (r *Layer2Attachment) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+	if err := builder.WebhookManagedBy(mgr, r).
+		WithValidator(r).
+		WithDefaulter(&layer2AttachmentGARPDefaulter{reader: mgr.GetAPIReader()}).
+		Complete(); err != nil {
 		return fmt.Errorf("error building Layer2Attachment webhook: %w", err)
 	}
 	return nil
 }
 
+//+kubebuilder:webhook:path=/mutate-network-connector-sylvaproject-org-v1alpha1-layer2attachment,mutating=true,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=layer2attachments,verbs=create;update,versions=v1alpha1,name=mlayer2attachment.kb.io,admissionReviewVersions=v1
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-layer2attachment,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=layer2attachments,verbs=create;update,versions=v1alpha1,name=vlayer2attachment.kb.io,admissionReviewVersions=v1
 
 var _ admission.Validator[*Layer2Attachment] = &Layer2Attachment{}

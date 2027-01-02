@@ -237,6 +237,10 @@ func setupRotator(mgr ctrl.Manager, disableRestartOnCertRefresh bool) error {
 			Name: "network-operator-validating-webhook-configuration",
 			Type: rotator.Validating,
 		},
+		{
+			Name: "network-operator-mutating-webhook-configuration",
+			Type: rotator.Mutating,
+		},
 	}
 
 	podNamespace := utils.GetNamespace()

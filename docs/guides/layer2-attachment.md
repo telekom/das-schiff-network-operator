@@ -334,23 +334,52 @@ spec:
     flag `--garp-admin-groups` (default `system:masters`). Ordinary
     `Layer2Attachment` write permissions alone are not enough; removing the
     opt-in or updating unrelated fields does not require the admin group.
-    Because the opt-in follows the referenced `Network`, changing `spec.vlan` or
-    `spec.vni` on a `Network` also requires membership in an administrator group
-    on workload clusters (validating webhook) and on the management cluster
-    (`config/management` policy), so an approved opt-in cannot move to a
-    different bridge.
+    The workload operator records the referenced `Network`'s VLAN and VNI when
+    the opt-in is approved (on create, on enabling `acceptGratuitousARP`, or on
+    a `nodeSelector` change while it stays enabled). The intent builder enables
+    the opt-in only while the resolved `Network` has the same VLAN and VNI. If
+    the `Network` did not exist when the attachment was approved, or if its
+    VLAN/VNI later changed, the opt-in stays disabled. To approve the current
+    segment, an administrator can change `spec.nodeSelector` or toggle
+    `acceptGratuitousARP` off and on.
+
+    Changing `spec.vlan` or `spec.vni` on a `Network` requires membership in an
+    administrator group on workload clusters (validating webhook) and on the
+    management cluster (`config/management` policy), so an approved opt-in
+    cannot move to a different bridge. This Network edit restriction applies
+    even when no attachment opts in.
+
+    !!! warning "API authorization change also applies to CRA-FRR"
+        The administrator-group checks for `Layer2Attachment` /
+        `Layer2NetworkConfiguration` opt-in changes and for `Network`
+        `spec.vlan`/`spec.vni` changes are API authorization changes separate
+        from the CRA-VSR runtime default. They also affect CRA-FRR clusters,
+        even when no attachment opts in, and can break existing editors or
+        provisioning automation. Before upgrading:
+
+        - add the groups of everyone and everything that edits these fields to
+          the workload operator flag `--garp-admin-groups` (comma-separated,
+          default `system:masters`);
+        - update the literal `'system:masters'` group expressions in
+          `config/management/garp_validation_policy.yaml` to the same group
+          list before applying the management bundle;
+        - include the `network-sync` client identity on workload clusters
+          (its CAPI kubeconfig is normally cluster-admin, i.e.
+          `system:masters`; otherwise include its group in
+          `--garp-admin-groups`).
+
+        Without this, Network VLAN/VNI edits by non-`system:masters` users and
+        opt-in changes are denied after the upgrade, including on CRA-FRR.
 
     On a management cluster that syncs intent to workload clusters, the
     workload operator only sees the `network-sync` client, not the author of the
     change. Install `config/management` (including its
     `ValidatingAdmissionPolicy`, Kubernetes 1.30+) so the group checks for the
     attachment opt-in and for Network `spec.vlan`/`spec.vni` changes run on
-    the management cluster against the author's groups; keep the policy's
-    group list in sync with the workload operator's `--garp-admin-groups`.
-    The workload operator still requires the `network-sync` client identity to
-    be an administrator there (its CAPI kubeconfig is normally cluster-admin,
-    i.e. `system:masters`; otherwise include its group in
-    `--garp-admin-groups`).
+    the management cluster against the author's groups; configure the policy's
+    group list to match the workload operator's `--garp-admin-groups` before
+    upgrading. The workload operator still requires the `network-sync` client
+    identity to be an administrator there.
     The CRA-VSR default changes when the
     new agent DaemonSet rolls out, not through a `NetworkConfigRevision` canary.
     When the agent starts with another gratuitous ARP policy (first start of

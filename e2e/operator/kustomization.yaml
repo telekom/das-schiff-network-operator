@@ -17,3 +17,7 @@ resources:
 patches:
 - path: manager_webhook_patch.yaml
 - path: agent_cra_frr_garp_patch.yaml
+- path: manager_garp_admin_patch.yaml
+  target:
+    kind: Deployment
+    name: operator

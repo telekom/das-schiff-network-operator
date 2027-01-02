@@ -603,7 +603,7 @@ func (b *L2ABuilder) buildLayer2(l2a *nc.Layer2Attachment, net *resolver.Resolve
 		RouteTarget: rt,
 		MTU:         b.mtu(l2a),
 
-		AcceptGratuitousARP: l2a.Spec.AcceptGratuitousARP != nil && *l2a.Spec.AcceptGratuitousARP,
+		AcceptGratuitousARP: nc.GratuitousARPApprovedForNetworkSpec(l2a, &net.Spec),
 	}
 
 	// Build IRB if anycast is not disabled and we have a VRF.

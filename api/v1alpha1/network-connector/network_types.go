@@ -36,8 +36,11 @@ type NetworkSpec struct {
 	IPv6 *IPNetwork `json:"ipv6,omitempty"`
 
 	// VLAN is the VLAN ID for this network. Changing it or VNI on an existing
-	// Network requires membership in an administrator group, because a
-	// gratuitous ARP opt-in on an attachment follows this Network's segment.
+	// Network requires membership in an administrator group, even when no
+	// attachment opts in and also on CRA-FRR clusters. This prevents a
+	// gratuitous ARP opt-in from moving to a different segment and is an API
+	// authorization change: configure the operator's --garp-admin-groups and
+	// the management-cluster policy groups before upgrading.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=4094
@@ -47,7 +50,7 @@ type NetworkSpec struct {
 	// In BM4X (bare-metal) mode without SR-IOV, the VNI is provided by the
 	// service integration engineer. The node VTEP IP comes from the underlay,
 	// not from this CRD. Changing it or VLAN on an existing Network requires
-	// membership in an administrator group.
+	// membership in an administrator group, even when no attachment opts in.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=16777215

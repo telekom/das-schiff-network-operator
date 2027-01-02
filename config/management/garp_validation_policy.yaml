@@ -1,7 +1,10 @@
 # Enforce the gratuitous-ARP opt-in on the management cluster, where the
 # request carries the author's identity. The workload-cluster operator sees the
-# network-sync client instead. Keep the group list in sync with the workload
-# operator's --garp-admin-groups flag (default system:masters).
+# network-sync client instead. The allowed groups are the literal
+# 'system:masters' expressions below: replace them with the same groups
+# configured in the workload operator's --garp-admin-groups flag (default
+# system:masters) BEFORE upgrading. These checks are API authorization changes
+# that also apply on CRA-FRR clusters, even when no attachment opts in.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -34,7 +37,7 @@ spec:
       message: >-
         Setting spec.acceptGratuitousARP=true, or changing spec.nodeSelector
         while it is enabled, requires membership in an administrator group
-        (system:masters by default).
+        (often system:masters; configure the group list before upgrading).
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -44,9 +47,10 @@ spec:
   policyName: network-operator-layer2attachment-garp-admin
   validationActions: ["Deny"]
 ---
-# An approved gratuitous-ARP opt-in follows the referenced Network's current
-# VLAN and VNI. Require an administrator to change either field so the opt-in
-# cannot be carried over to a different bridge by editing the Network.
+# Changing a Network's VLAN or VNI requires an administrator even when no
+# attachment opts in, and also on CRA-FRR clusters. This keeps an approved
+# gratuitous-ARP opt-in bound to its segment and is a separate API
+# authorization change: configure the group list before upgrading.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -74,8 +78,8 @@ spec:
         request.userInfo.groups.exists(group, group == 'system:masters')
       message: >-
         Changing spec.vlan or spec.vni of a Network requires membership in an
-        administrator group (system:masters by default), because a gratuitous
-        ARP opt-in follows the referenced Network's segment.
+        administrator group (often system:masters; configure the group list
+        before upgrading), even when no attachment opts in.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
