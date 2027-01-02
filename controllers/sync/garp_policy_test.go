@@ -24,6 +24,38 @@ import (
 	nc "github.com/telekom/das-schiff-network-operator/api/v1alpha1/network-connector"
 )
 
+// createGARPPolicy creates the objects of config/management/garp_validation_policy.yaml.
+func createGARPPolicy(ctx context.Context, t *testing.T, admin client.Client, scheme *runtime.Scheme) {
+	t.Helper()
+	policyData, err := os.ReadFile(filepath.Join("..", "..", "config", "management", "garp_validation_policy.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoder := serializer.NewCodecFactory(scheme).UniversalDeserializer()
+	for _, doc := range strings.Split(string(policyData), "\n---\n") {
+		if strings.TrimSpace(doc) == "" {
+			continue
+		}
+		jsonData, err := yaml.YAMLToJSON([]byte(doc))
+		if err != nil {
+			t.Fatalf("converting policy manifest: %v", err)
+		}
+		obj, gvk, err := decoder.Decode(jsonData, nil, nil)
+		if err != nil {
+			t.Fatalf("decoding policy manifest: %v", err)
+		}
+		u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifestObj := &unstructured.Unstructured{Object: u}
+		manifestObj.SetGroupVersionKind(*gvk)
+		if err := admin.Create(ctx, manifestObj); err != nil {
+			t.Fatalf("creating %s/%s: %v", gvk.Kind, manifestObj.GetName(), err)
+		}
+	}
+}
+
 func TestManagementGARPPolicyEnforcesAdminGroup(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("KUBEBUILDER_ASSETS is not set; skipping envtest admission policy test")
@@ -55,33 +87,7 @@ func TestManagementGARPPolicyEnforcesAdminGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	policyData, err := os.ReadFile(filepath.Join("..", "..", "config", "management", "garp_validation_policy.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	serializer := serializer.NewCodecFactory(scheme).UniversalDeserializer()
-	for _, doc := range strings.Split(string(policyData), "\n---\n") {
-		if strings.TrimSpace(doc) == "" {
-			continue
-		}
-		jsonData, err := yaml.YAMLToJSON([]byte(doc))
-		if err != nil {
-			t.Fatalf("converting policy manifest: %v", err)
-		}
-		obj, gvk, err := serializer.Decode(jsonData, nil, nil)
-		if err != nil {
-			t.Fatalf("decoding policy manifest: %v", err)
-		}
-		u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
-		if err != nil {
-			t.Fatal(err)
-		}
-		manifestObj := &unstructured.Unstructured{Object: u}
-		manifestObj.SetGroupVersionKind(*gvk)
-		if err := admin.Create(ctx, manifestObj); err != nil {
-			t.Fatalf("creating %s/%s: %v", gvk.Kind, manifestObj.GetName(), err)
-		}
-	}
+	createGARPPolicy(ctx, t, admin, scheme)
 
 	if err := admin.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "default"}}); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatalf("creating default namespace: %v", err)

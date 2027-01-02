@@ -117,7 +117,7 @@ func TestReconcileNeighborSyncReturnsBridgeLookupErrors(t *testing.T) {
 	cfg := &nl.NetlinkConfiguration{Layer2s: []nl.Layer2Information{
 		{VlanID: 100, AcceptGratuitousARP: &accept},
 	}}
-	linkByName := func(name string) (netlink.Link, error) {
+	linkByName := func(_ string) (netlink.Link, error) {
 		return nil, errors.New("netlink dump interrupted")
 	}
 	syncer := &fakeBridgeSyncer{acceptGARP: map[int]bool{}}
