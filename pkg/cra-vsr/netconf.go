@@ -89,6 +89,7 @@ type Netconf struct {
 	opens uint64
 
 	session   *netconf.Session
+	transport *watchedTransport // of session
 	timeout   time.Duration
 	sshConfig *ssh.ClientConfig
 	urls      []string
@@ -154,6 +155,7 @@ func (nc *Netconf) Open(ctx context.Context) error {
 		}
 
 		watched := &watchedTransport{Transport: transport, lost: nc.lost}
+		nc.transport = watched
 		nc.session, err = netconf.NewSession(watched)
 		if err != nil {
 			return fmt.Errorf("failed to open netconf session on %s: %w", url, err)
@@ -167,6 +169,27 @@ func (nc *Netconf) Open(ctx context.Context) error {
 	return fmt.Errorf("all CRA URLs failed due to connection issues")
 }
 
+// stallGrace is the extra time for a reply that has started before the timeout.
+const stallGrace = time.Second
+
+// exec runs one request on the current session within the timeout. The library
+// applies the context only until a reply starts, then it reads without a limit.
+// Closing the transport ends a reply that stops in the middle.
+func (nc *Netconf) exec(ctx context.Context, req, rep any) error {
+	ctx, cancel := context.WithTimeout(ctx, nc.timeout)
+	defer cancel()
+
+	transport := nc.transport
+	deadline, _ := ctx.Deadline()
+	stalled := time.AfterFunc(time.Until(deadline)+stallGrace, func() { _ = transport.Close() })
+
+	err := nc.session.Exec(ctx, req, rep)
+	if !stalled.Stop() && err != nil {
+		return fmt.Errorf("reply stopped in the middle: %w", context.DeadlineExceeded)
+	}
+	return err //nolint:wrapcheck // the callers wrap it
+}
+
 func (nc *Netconf) Send(ctx context.Context, req, rep any) error {
 	if nc.session == nil {
 		if err := nc.Open(ctx); err != nil {
@@ -178,9 +201,7 @@ func (nc *Netconf) Send(ctx context.Context, req, rep any) error {
 		var err error
 
 		start := time.Now()
-		subctx, cancel := context.WithTimeout(ctx, nc.timeout)
-		err = nc.session.Exec(subctx, req, rep)
-		cancel()
+		err = nc.exec(ctx, req, rep)
 
 		if err == nil {
 			return nil
@@ -316,11 +337,8 @@ func (nc *Netconf) commitOnce(ctx context.Context) (lost bool, err error) {
 		return true, nil
 	}
 
-	subctx, cancel := context.WithTimeout(ctx, nc.timeout)
-	defer cancel()
-
 	var rep rpc.OkReply
-	err = nc.session.Exec(subctx, &rpc.Commit{}, &rep)
+	err = nc.exec(ctx, &rpc.Commit{}, &rep)
 	if errors.Is(err, io.EOF) || errors.Is(err, netconf.ErrClosed) {
 		nc.session.Close(ctx)
 		nc.session = nil
