@@ -65,6 +65,13 @@ type GetSchemaOutput struct {
 }
 
 type Manager struct {
+	// session serializes the use of nc (and of running, which changes with
+	// it) between the reconciler and the metrics collector: an apply holds it
+	// for the whole edit, edit, commit sequence. It is a one-slot channel
+	// rather than a sync.Mutex so that a waiter gives up when its context
+	// expires instead of blocking a scrape behind a slow apply.
+	session chan struct{}
+
 	logger       logr.Logger
 	baseConfig   *config.BaseConfig
 	timeout      time.Duration
@@ -102,6 +109,7 @@ func NewManager(
 	logger logr.Logger,
 ) (*Manager, error) {
 	m := &Manager{
+		session: make(chan struct{}, 1),
 		logger:  logger,
 		timeout: timeout,
 		nc:      NewNetconf(urls, user, password, timeout),
@@ -156,7 +164,27 @@ func NewManager(
 	return m, nil
 }
 
+// lock acquires the NETCONF session, or fails once ctx is done.
+func (m *Manager) lock(ctx context.Context) error {
+	select {
+	case m.session <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the NETCONF session: %w", ctx.Err())
+	}
+}
+
+func (m *Manager) unlock() {
+	<-m.session
+}
+
 func (m *Manager) detectSegmentationOffloadSupport(ctx context.Context) {
+	if err := m.lock(ctx); err != nil {
+		m.featureFlags.SupportsSegmentationOffload = false
+		return
+	}
+	defer m.unlock()
+
 	req := GetSchemaInput{
 		Identifier: "vrouter-vlan",
 	}
@@ -212,33 +240,62 @@ func (m *Manager) isReservedVRF(name string) bool {
 	return name == m.baseConfig.ManagementVRF.Name || name == m.baseConfig.ClusterVRF.Name
 }
 
+// maxApplyAttempts bounds how often ApplyConfiguration restarts its edit
+// sequence after the NETCONF session was re-opened in the middle of it.
+const maxApplyAttempts = 3
+
 func (m *Manager) ApplyConfiguration(
 	ctx context.Context,
 	nodeCfg *v1alpha1.NodeNetworkConfigSpec,
 	keepSendRedirects bool,
 ) error {
-	err := m.nc.Edit(ctx, Candidate, Replace, m.startupXML)
-	if err != nil {
+	if err := m.lock(ctx); err != nil {
 		return err
 	}
+	defer m.unlock()
 
+	// makeVRouter reads m.running, so it runs under the lock as well.
 	vrouter, err := m.makeVRouter(nodeCfg, keepSendRedirects)
 	if err != nil {
 		return err
 	}
 
-	err = m.nc.Edit(ctx, Candidate, Merge, &VRouterConfig{VRouter: *vrouter})
-	if err != nil {
-		return err
+	for range maxApplyAttempts {
+		reopened, err := m.apply(ctx, vrouter)
+		if err != nil {
+			return err
+		}
+		if !reopened {
+			m.running = vrouter
+			return nil
+		}
+		m.logger.Info("NETCONF session was re-opened during apply, restarting the edit sequence")
 	}
 
-	err = m.nc.Commit(ctx)
-	if err != nil {
-		return err
+	return fmt.Errorf("NETCONF session was re-opened during each of %d apply attempts", maxApplyAttempts)
+}
+
+// apply resets the candidate to the startup config, merges the vrouter and
+// commits. Send re-opens a dropped session and retries the request there, but
+// the edits of the old session may not be in the candidate of the new one.
+// apply therefore commits only on the session that made both edits and
+// reports reopened=true, without committing, when the session changed after
+// the reset or closed during the commit. The sequence is idempotent, so the
+// caller simply runs it again.
+func (m *Manager) apply(ctx context.Context, vrouter *VRouter) (reopened bool, err error) {
+	if err := m.nc.Edit(ctx, Candidate, Replace, m.startupXML); err != nil {
+		return false, err
+	}
+	opens := m.nc.opens
+
+	if err := m.nc.Edit(ctx, Candidate, Merge, &VRouterConfig{VRouter: *vrouter}); err != nil {
+		return false, err
+	}
+	if m.nc.opens != opens {
+		return true, nil
 	}
 
-	m.running = vrouter
-	return nil
+	return m.nc.commitOnce(ctx)
 }
 
 func (m *Manager) makeVRouter(nodeCfg *v1alpha1.NodeNetworkConfigSpec, keepSendRedirects bool) (*VRouter, error) {
@@ -367,6 +424,11 @@ func (*Manager) xpath(prefix string, paths []string) string {
 }
 
 func (m *Manager) GetMetrics(ctx context.Context) (*Metrics, error) {
+	if err := m.lock(ctx); err != nil {
+		return nil, fmt.Errorf("get metrics: %w", err)
+	}
+	defer m.unlock()
+
 	metrics := Metrics{
 		State:            VRouter{},
 		V4RouteSummaries: map[string]ShowRouteSummaryOutput{},
