@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -83,18 +84,47 @@ type RPCReply struct {
 }
 
 type Netconf struct {
+	// opens counts the sessions opened so far. Callers compare it before and
+	// after a sequence of RPCs to detect that Send re-opened the session.
+	opens uint64
+
 	session   *netconf.Session
 	timeout   time.Duration
 	sshConfig *ssh.ClientConfig
 	urls      []string
+	lost      chan struct{} // see Manager.SessionLost
 }
+
+// watchedTransport reports the end of an established session: the session closes
+// its transport as soon as the connection breaks, also while no request runs.
+type watchedTransport struct {
+	*ncssh.Transport
+	established atomic.Bool
+	lost        chan<- struct{}
+}
+
+func (t *watchedTransport) Close() error {
+	if t.established.Load() {
+		select {
+		case t.lost <- struct{}{}:
+		default: // already signaled
+		}
+	}
+	return t.Transport.Close() //nolint:wrapcheck // plain decorator
+}
+
+// connectTimeout is short, because a SYN that is lost while the router boots
+// must not cost the whole timeout.
+const connectTimeout = 5 * time.Second
 
 func NewNetconf(urls []string, user, pwd string, timeout time.Duration) *Netconf {
 	return &Netconf{
 		urls:    urls,
 		timeout: timeout,
+		lost:    make(chan struct{}, 1),
 		sshConfig: &ssh.ClientConfig{
-			User: user,
+			Timeout: connectTimeout,
+			User:    user,
 			Auth: []ssh.AuthMethod{
 				ssh.Password(pwd),
 			},
@@ -123,10 +153,13 @@ func (nc *Netconf) Open(ctx context.Context) error {
 			continue
 		}
 
-		nc.session, err = netconf.NewSession(transport)
+		watched := &watchedTransport{Transport: transport, lost: nc.lost}
+		nc.session, err = netconf.NewSession(watched)
 		if err != nil {
 			return fmt.Errorf("failed to open netconf session on %s: %w", url, err)
 		}
+		nc.opens++
+		watched.established.Store(true)
 
 		return nil
 	}
@@ -144,12 +177,19 @@ func (nc *Netconf) Send(ctx context.Context, req, rep any) error {
 	for i := 0; i < 2; i++ {
 		var err error
 
+		start := time.Now()
 		subctx, cancel := context.WithTimeout(ctx, nc.timeout)
 		err = nc.session.Exec(subctx, req, rep)
 		cancel()
 
 		if err == nil {
 			return nil
+		}
+
+		if errors.Is(err, context.DeadlineExceeded) && time.Since(start) >= min(nc.timeout, minSilence) {
+			// The router may be gone without closing the connection. The next
+			// request opens a new session instead of waiting here again.
+			nc.drop(ctx)
 		}
 
 		if !errors.Is(err, io.EOF) && !errors.Is(err, netconf.ErrClosed) {
@@ -169,6 +209,19 @@ func (nc *Netconf) Send(ctx context.Context, req, rep any) error {
 	}
 
 	return fmt.Errorf("all netconf request sending attempts failed")
+}
+
+// minSilence is how long a request must wait before a timeout says something
+// about the router. A metrics scrape may send its last request with almost no
+// time left; that must not end a healthy session.
+const minSilence = 5 * time.Second
+
+// drop closes a session that no longer answers.
+func (nc *Netconf) drop(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	nc.session.Close(ctx)
+	nc.session = nil
 }
 
 func (nc *Netconf) Get(ctx context.Context, ds Datastore, filter string) ([]byte, error) {
@@ -194,7 +247,7 @@ func (nc *Netconf) GetUnmarshal(ctx context.Context, ds Datastore, filter string
 	}
 
 	if err := xml.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("failed to un-marshal netconf data=%s: %w", data, err)
+		return fmt.Errorf("failed to un-marshal netconf data (%d bytes): %w", len(data), err)
 	}
 
 	return nil
@@ -251,6 +304,35 @@ func (nc *Netconf) Commit(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// commitOnce commits on the current session and never re-opens it: a commit
+// retried in a new session could commit a candidate that lacks the edits of
+// the old one. lost reports that the session closed; the commit outcome is
+// then unknown and the session is dropped so that the next request opens a
+// new one. A commit without an answer also drops the session, but fails.
+func (nc *Netconf) commitOnce(ctx context.Context) (lost bool, err error) {
+	if nc.session == nil {
+		return true, nil
+	}
+
+	subctx, cancel := context.WithTimeout(ctx, nc.timeout)
+	defer cancel()
+
+	var rep rpc.OkReply
+	err = nc.session.Exec(subctx, &rpc.Commit{}, &rep)
+	if errors.Is(err, io.EOF) || errors.Is(err, netconf.ErrClosed) {
+		nc.session.Close(ctx)
+		nc.session = nil
+		return true, nil
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		nc.drop(ctx)
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to commit netconf: %w", err)
+	}
+	return false, nil
 }
 
 func (nc *Netconf) RPC(ctx context.Context, req, out any) error {

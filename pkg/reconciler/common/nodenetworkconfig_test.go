@@ -85,6 +85,17 @@ type mockReconciler struct {
 	mockHealthChecker *mock_healthcheck.MockHealthCheckerInterface
 }
 
+// checkingApplier is a ConfigApplier that also implements ConfigChecker.
+type checkingApplier struct {
+	ConfigApplier
+	present bool
+	err     error
+}
+
+func (c *checkingApplier) ConfigPresent(context.Context) (bool, error) {
+	return c.present, c.err
+}
+
 func newMockReconciler(
 	mockCtrl *gomock.Controller,
 	c client.Client,
@@ -524,6 +535,111 @@ var _ = Describe("NodeNetworkConfigReconciler", func() {
 
 			_, err := r.Reconcile(context.Background())
 			Expect(err).ToNot(HaveOccurred())
+		})
+	})
+
+	Context("Reconcile with a ConfigChecker", func() {
+		var r *mockReconciler
+		var checker *checkingApplier
+
+		BeforeEach(func() {
+			cfg := createTestNodeNetworkConfig("1")
+			cfg.Status.ConfigStatus = operator.StatusProvisioned
+			cfg.Status.LastAppliedRevision, cfg.Status.LastSuccessfulRevision = "1", "1"
+			fakeClient = fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithRuntimeObjects(cfg).
+				WithStatusSubresource(cfg).
+				Build()
+			r = newMockReconciler(mockCtrl, fakeClient, configPath, ReconcilerOptions{})
+			r.NodeNetworkConfig = createTestNodeNetworkConfig("1")
+			checker = &checkingApplier{ConfigApplier: r.mockApplier}
+			r.configApplier = checker
+		})
+
+		It("skips an unchanged config that is still present", func() {
+			checker.present = true
+			r.mockHealthChecker.EXPECT().TaintsRemoved().Return(true)
+			_, err := r.Reconcile(context.Background())
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("does not apply anything while the target is not ready", func() {
+			checker.err = errors.New("still booting")
+			r.NodeNetworkConfig = nil // a retry after the config was lost
+			result, err := r.Reconcile(context.Background())
+			Expect(err).ToNot(HaveOccurred())
+			Expect(result.RequeueAfter).To(Equal(ConfigCheckRequeueTime))
+
+			r.NodeNetworkConfig = createTestNodeNetworkConfig("0") // a changed spec
+			result, err = r.Reconcile(context.Background())
+			Expect(err).ToNot(HaveOccurred())
+			Expect(result.RequeueAfter).To(Equal(ConfigCheckRequeueTime))
+
+			// Once it is back, the changed spec comes first, before any health check.
+			checker.err, checker.present = nil, true
+			r.mockApplier.EXPECT().ApplyConfig(gomock.Any(), gomock.Any()).Return(nil)
+			r.setupHealthyHealthCheck()
+			_, err = r.Reconcile(context.Background())
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("rejects a new config when the target goes away in 3 applies in a row", func() {
+			ctx := context.Background()
+			updated := &v1alpha1.NodeNetworkConfig{}
+			setRevision := func(revision string) {
+				Expect(fakeClient.Get(ctx, client.ObjectKey{Name: testNodeName}, updated)).To(Succeed())
+				updated.Spec.Revision = revision
+				Expect(fakeClient.Update(ctx, updated)).To(Succeed())
+			}
+			// reconcile runs on a booted target, which goes away with the apply.
+			reconcile := func(revision string, away bool) string {
+				checker.err, checker.present = nil, false
+				r.mockApplier.EXPECT().ApplyConfig(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, cfg *v1alpha1.NodeNetworkConfig) error {
+					Expect(cfg.Spec.Revision).To(Equal(revision))
+					if away {
+						checker.err = errors.New("no answer")
+						return errors.New("session lost")
+					}
+					return nil
+				})
+				_, err := r.Reconcile(ctx)
+				Expect(err != nil).To(Equal(away))
+				Expect(fakeClient.Get(ctx, client.ObjectKey{Name: testNodeName}, updated)).To(Succeed())
+				return updated.Status.ConfigStatus
+			}
+
+			setRevision("2")
+			Expect(reconcile("2", true)).To(Equal(operator.StatusProvisioning))
+			Expect(reconcile("2", true)).To(Equal(operator.StatusProvisioning))
+			Expect(reconcile("2", true)).To(Equal(operator.StatusInvalid))
+			Expect(reconcile("1", false)).To(Equal(operator.StatusInvalid), "the previous config is restored")
+			checker.present = true // and not again while it is there
+			_, err := r.Reconcile(ctx)
+			Expect(err).ToNot(HaveOccurred())
+
+			setRevision("3") // counts from 0
+			Expect(reconcile("3", true)).To(Equal(operator.StatusProvisioning))
+			Expect(reconcile("3", true)).To(Equal(operator.StatusProvisioning))
+			r.setupHealthyHealthCheck()
+			Expect(reconcile("3", false)).To(Equal(operator.StatusProvisioned))
+			Expect(reconcile("3", true)).To(Equal(operator.StatusProvisioning), "a success resets the count")
+		})
+
+		It("applies an unchanged config that is gone, until the node is healthy", func() {
+			r.mockApplier.EXPECT().ApplyConfig(gomock.Any(), gomock.Any()).Return(nil).Times(2)
+			r.mockHealthChecker.EXPECT().CheckInterfaces().Return(errors.New("not up yet"))
+			r.mockHealthChecker.EXPECT().UpdateReadinessCondition(gomock.Any(), corev1.ConditionFalse, gomock.Any(), gomock.Any()).Return(nil)
+			_, err := r.Reconcile(context.Background())
+			Expect(err).To(HaveOccurred())
+
+			checker.present = true
+			r.setupHealthyHealthCheck()
+			_, err = r.Reconcile(context.Background())
+			Expect(err).ToNot(HaveOccurred())
+			updated := &v1alpha1.NodeNetworkConfig{}
+			Expect(fakeClient.Get(context.Background(), client.ObjectKey{Name: testNodeName}, updated)).To(Succeed())
+			Expect(updated.Status.ConfigStatus).To(Equal(operator.StatusProvisioned))
 		})
 	})
 

@@ -44,6 +44,16 @@ func (a *CRAVSRConfigApplier) ApplyConfig(ctx context.Context, cfg *v1alpha1.Nod
 	return nil
 }
 
+// ConfigPresent implements common.ConfigChecker: a restarted router loses the
+// configuration, and nothing else tells the agent.
+func (a *CRAVSRConfigApplier) ConfigPresent(ctx context.Context) (bool, error) {
+	present, err := a.craManager.ConfigPresent(ctx)
+	if err != nil {
+		return false, fmt.Errorf("error checking cra configuration: %w", err)
+	}
+	return present, nil
+}
+
 // appliedStateID covers every policy and environment override that changes how
 // the CRA-VSR agent renders an unchanged NodeNetworkConfig.
 func appliedStateID() string {

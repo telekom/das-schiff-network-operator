@@ -46,6 +46,12 @@ const (
 	NodeNetworkConfigFilePerm = 0o600
 	// TaintRemovalRequeueTime is the delay before retrying taint removal after a conflict.
 	TaintRemovalRequeueTime = 30 * time.Second
+	// ConfigCheckRequeueTime is the delay before asking a ConfigChecker again that
+	// could not answer, for example because the router is still booting.
+	ConfigCheckRequeueTime = 5 * time.Second
+	// maxTargetAwayApplies is the number of applies in a row in which the target
+	// may go away before the configuration counts as invalid.
+	maxTargetAwayApplies = 3
 	// AppliedStateAnnotation holds, on the saved NodeNetworkConfig, the
 	// ReconcilerOptions.AppliedStateID it was applied with.
 	AppliedStateAnnotation = "network.t-caas.telekom.com/applied-state-id"
@@ -58,6 +64,15 @@ type ConfigApplier interface {
 	// AppliedStateID, the AppliedStateAnnotation of cfg holds the one to render
 	// with: the current ID, or for a restore the ID cfg was applied with.
 	ApplyConfig(ctx context.Context, cfg *v1alpha1.NodeNetworkConfig) error
+}
+
+// ConfigChecker is an optional interface of a ConfigApplier whose target can lose
+// its configuration while the agent keeps running.
+type ConfigChecker interface {
+	// ConfigPresent reports whether the target still has the configuration of
+	// the last ApplyConfig. An error means that the target is away or not ready
+	// for an apply.
+	ConfigPresent(ctx context.Context) (bool, error)
 }
 
 // ReconcilerOptions contains configuration options for the reconciler.
@@ -92,6 +107,11 @@ type NodeNetworkConfigReconciler struct {
 	restoreOnReconcileFailure bool
 	localASN                  int64
 	appliedStateID            string
+
+	// targetAwayApplies counts the applies of targetAwayConfig in a row in
+	// which the target went away.
+	targetAwayConfig  string
+	targetAwayApplies int
 }
 
 // NewNodeNetworkConfigReconciler creates a new NodeNetworkConfigReconciler.
@@ -156,8 +176,16 @@ func (r *NodeNetworkConfigReconciler) Reconcile(ctx context.Context) (ctrl.Resul
 	asnNeedsWrite := cfg.Status.ASNumber != r.localASN
 	cfg.Status.ASNumber = r.localASN
 
-	if r.NodeNetworkConfig != nil && r.NodeNetworkConfig.Annotations[AppliedStateAnnotation] == r.appliedStateID &&
-		sameAppliedConfig(r.NodeNetworkConfig.Spec, cfg.Spec) {
+	// Ask before every apply, not only before skipping one: the target may be
+	// booting again.
+	present, err := r.configPresent(ctx)
+	if err != nil {
+		r.logger.Error(err, "failed to check the applied configuration, will retry")
+		return ctrl.Result{RequeueAfter: ConfigCheckRequeueTime}, nil
+	}
+
+	unchanged := r.savedConfigEquals(cfg)
+	if unchanged && present {
 		// replace in-memory working NodeNetworkConfig and store it on the disk
 		if err := r.storeConfig(cfg, r.NodeNetworkConfigPath); err != nil {
 			return ctrl.Result{}, fmt.Errorf("error saving NodeNetworkConfig status: %w", err)
@@ -183,9 +211,15 @@ func (r *NodeNetworkConfigReconciler) Reconcile(ctx context.Context) (ctrl.Resul
 	}
 
 	// NodeNetworkConfig is invalid - discard
-	if cfg.Status.ConfigStatus == operator.StatusInvalid && configAttempted(cfg) && !cfg.HasSuccessfulConfig() {
-		r.logger.Info("skipping invalid NodeNetworkConfig", "name", cfg.Name)
-		return ctrl.Result{}, nil
+	if configRejected(cfg) {
+		return ctrl.Result{}, r.skipInvalid(ctx, cfg, present)
+	}
+
+	if unchanged {
+		// The target lost it. As after an agent restart without a saved config:
+		// apply, check the health, and retry until both succeed.
+		r.logger.Info("the applied configuration is gone, applying it again", "name", cfg.Name)
+		r.NodeNetworkConfig = nil
 	}
 
 	result, err := r.processConfig(ctx, cfg)
@@ -199,6 +233,54 @@ func (r *NodeNetworkConfigReconciler) Reconcile(ctx context.Context) (ctrl.Resul
 	}
 
 	return result, nil
+}
+
+// configPresent asks the target for the last applied configuration, if the
+// applier can. An error means that the target cannot take an apply now.
+func (r *NodeNetworkConfigReconciler) configPresent(ctx context.Context) (bool, error) {
+	checker, ok := r.configApplier.(ConfigChecker)
+	if !ok {
+		return true, nil
+	}
+	present, err := checker.ConfigPresent(ctx)
+	if err != nil {
+		return false, fmt.Errorf("error checking the applied configuration: %w", err)
+	}
+	return present, nil
+}
+
+// retryApply reports whether a failed apply says nothing about cfg, because the
+// target went away. If that happens maxTargetAwayApplies times in a row with the
+// same cfg, cfg may be the cause.
+func (r *NodeNetworkConfigReconciler) retryApply(ctx context.Context, cfg *v1alpha1.NodeNetworkConfig) bool {
+	if _, err := r.configPresent(ctx); err == nil {
+		return false
+	}
+	if id := cfg.Spec.Revision + "/" + cfg.Spec.ConfigHash; id != r.targetAwayConfig {
+		r.targetAwayConfig, r.targetAwayApplies = id, 0
+	}
+	r.targetAwayApplies++
+	return r.targetAwayApplies < maxTargetAwayApplies
+}
+
+// skipInvalid handles a NodeNetworkConfig that was rejected before. If the target
+// lost the previous configuration meanwhile, that one is applied again.
+func (r *NodeNetworkConfigReconciler) skipInvalid(ctx context.Context, cfg *v1alpha1.NodeNetworkConfig, present bool) error {
+	r.logger.Info("skipping invalid NodeNetworkConfig", "name", cfg.Name)
+	if present {
+		return nil
+	}
+	return r.restoreNodeNetworkConfig(ctx)
+}
+
+// savedConfigEquals reports whether cfg was applied before with the current AppliedStateID.
+func (r *NodeNetworkConfigReconciler) savedConfigEquals(cfg *v1alpha1.NodeNetworkConfig) bool {
+	return r.NodeNetworkConfig != nil && r.NodeNetworkConfig.Annotations[AppliedStateAnnotation] == r.appliedStateID &&
+		sameAppliedConfig(r.NodeNetworkConfig.Spec, cfg.Spec)
+}
+
+func configRejected(cfg *v1alpha1.NodeNetworkConfig) bool {
+	return cfg.Status.ConfigStatus == operator.StatusInvalid && configAttempted(cfg) && !cfg.HasSuccessfulConfig()
 }
 
 func sameAppliedConfig(current, desired v1alpha1.NodeNetworkConfigSpec) bool {
@@ -361,6 +443,9 @@ func (r *NodeNetworkConfigReconciler) processConfig(
 
 	// reconcile NodeNetworkConfig
 	if err := r.doReconciliation(ctx, r.withAppliedState(cfg)); err != nil {
+		if r.retryApply(ctx, cfg) {
+			return ctrl.Result{}, fmt.Errorf("reconciler error: %w", err)
+		}
 		reconcileErrMsg := err.Error()
 		// if reconciliation failed set NodeNetworkConfig's status as invalid
 		if r.restoreOnReconcileFailure {
@@ -392,6 +477,8 @@ func (r *NodeNetworkConfigReconciler) processConfig(
 
 		return ctrl.Result{}, fmt.Errorf("healthcheck error (previous NodeNetworkConfig restored): %w", err)
 	}
+
+	r.targetAwayApplies = 0
 
 	// set NodeNetworkConfig status as provisioned (valid)
 	if err := SetStatus(ctx, r.client, cfg, operator.StatusProvisioned, r.logger); err != nil {
