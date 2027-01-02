@@ -172,6 +172,7 @@ func (nc *Netconf) Send(ctx context.Context, req, rep any) error {
 	for i := 0; i < 2; i++ {
 		var err error
 
+		start := time.Now()
 		subctx, cancel := context.WithTimeout(ctx, nc.timeout)
 		err = nc.session.Exec(subctx, req, rep)
 		cancel()
@@ -180,7 +181,7 @@ func (nc *Netconf) Send(ctx context.Context, req, rep any) error {
 			return nil
 		}
 
-		if errors.Is(err, context.DeadlineExceeded) {
+		if errors.Is(err, context.DeadlineExceeded) && time.Since(start) >= min(nc.timeout, minSilence) {
 			// The router may be gone without closing the connection. The next
 			// request opens a new session instead of waiting here again.
 			nc.drop(ctx)
@@ -204,6 +205,11 @@ func (nc *Netconf) Send(ctx context.Context, req, rep any) error {
 
 	return fmt.Errorf("all netconf request sending attempts failed")
 }
+
+// minSilence is how long a request must wait before a timeout says something
+// about the router. A metrics scrape may send its last request with almost no
+// time left; that must not end a healthy session.
+const minSilence = 5 * time.Second
 
 // drop closes a session that no longer answers.
 func (nc *Netconf) drop(ctx context.Context) {
@@ -299,7 +305,7 @@ func (nc *Netconf) Commit(ctx context.Context) error {
 // retried in a new session could commit a candidate that lacks the edits of
 // the old one. lost reports that the session closed; the commit outcome is
 // then unknown and the session is dropped so that the next request opens a
-// new one.
+// new one. A commit without an answer also drops the session, but fails.
 func (nc *Netconf) commitOnce(ctx context.Context) (lost bool, err error) {
 	if nc.session == nil {
 		return true, nil
@@ -314,6 +320,9 @@ func (nc *Netconf) commitOnce(ctx context.Context) (lost bool, err error) {
 		nc.session.Close(ctx)
 		nc.session = nil
 		return true, nil
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		nc.drop(ctx)
 	}
 	if err != nil {
 		return false, fmt.Errorf("failed to commit netconf: %w", err)

@@ -128,9 +128,14 @@ func TestSend_DropsASilentSession(t *testing.T) {
 		},
 		"deadline of a metrics scrape": func(ctx context.Context, m *Manager) error {
 			m.nc.timeout = time.Minute
-			ctx, cancel := context.WithTimeout(ctx, time.Second)
+			ctx, cancel := context.WithTimeout(ctx, minSilence+100*time.Millisecond)
 			defer cancel()
 			_, err := m.GetMetrics(ctx)
+			return err
+		},
+		"commit": func(ctx context.Context, m *Manager) error {
+			lost, err := m.nc.commitOnce(ctx)
+			require.False(t, lost)
 			return err
 		},
 	} {
@@ -149,6 +154,24 @@ func TestSend_DropsASilentSession(t *testing.T) {
 			require.Len(t, m.SessionLost(), 1)
 		})
 	}
+}
+
+// The last request of a metrics scrape may run out of time on a healthy session.
+func TestSend_KeepsTheSessionAfterAShortWait(t *testing.T) {
+	srv, m := startRestartTestServer(t)
+	requirePresent(t, m, false)
+
+	srv.hang.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := m.GetMetrics(ctx)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	srv.hang.Store(false)
+
+	requirePresent(t, m, false)
+	sessions, _ := srv.stats()
+	require.Equal(t, 1, sessions)
+	require.Empty(t, m.SessionLost())
 }
 
 func TestFindWorkNSName_VRFWithoutInterfaces(t *testing.T) {
