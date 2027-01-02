@@ -296,3 +296,43 @@ func TestVRFValidateCreate_InvalidRouteTarget_Empty(t *testing.T) {
 		t.Fatal("expected error for empty route target, got nil")
 	}
 }
+
+func TestNetworkValidateUpdate_AdminRequiredForSegmentChanges(t *testing.T) {
+	SetGratuitousARPAdminGroups([]string{"cluster-network-admins"})
+	t.Cleanup(func() { SetGratuitousARPAdminGroups([]string{DefaultGratuitousARPAdminGroup}) })
+
+	old := &Network{Spec: NetworkSpec{
+		IPv4: &IPNetwork{CIDR: "10.0.0.0/24"},
+		VLAN: int32Ptr(100),
+		VNI:  int32Ptr(1000),
+	}}
+	vlanChange := old.DeepCopy()
+	vlanChange.Spec.VLAN = int32Ptr(200)
+	if _, err := vlanChange.ValidateUpdate(admissionContextWithGroups("team-editors"), old, vlanChange); err == nil {
+		t.Fatal("expected non-admin VLAN change to be rejected")
+	}
+	if _, err := vlanChange.ValidateUpdate(admissionContextWithGroups("cluster-network-admins"), old, vlanChange); err != nil {
+		t.Fatalf("admin VLAN change failed: %v", err)
+	}
+
+	vniChange := old.DeepCopy()
+	vniChange.Spec.VNI = int32Ptr(2000)
+	if _, err := vniChange.ValidateUpdate(admissionContextWithGroups("team-editors"), old, vniChange); err == nil {
+		t.Fatal("expected non-admin VNI change to be rejected")
+	}
+	if _, err := vniChange.ValidateUpdate(admissionContextWithGroups("cluster-network-admins"), old, vniChange); err != nil {
+		t.Fatalf("admin VNI change failed: %v", err)
+	}
+
+	vniCleared := old.DeepCopy()
+	vniCleared.Spec.VNI = nil
+	if _, err := vniCleared.ValidateUpdate(admissionContextWithGroups("team-editors"), old, vniCleared); err == nil {
+		t.Fatal("expected non-admin VNI removal to be rejected")
+	}
+
+	cidrChange := old.DeepCopy()
+	cidrChange.Spec.IPv4 = &IPNetwork{CIDR: "10.0.1.0/24"}
+	if _, err := cidrChange.ValidateUpdate(admissionContextWithGroups("team-editors"), old, cidrChange); err != nil {
+		t.Fatalf("non-admin update without a segment change should be allowed: %v", err)
+	}
+}

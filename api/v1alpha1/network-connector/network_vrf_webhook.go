@@ -27,6 +27,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	"github.com/telekom/das-schiff-network-operator/api/internal/garpauth"
 	"github.com/telekom/das-schiff-network-operator/pkg/vrfname"
 )
 
@@ -56,9 +57,24 @@ func (*Network) ValidateCreate(_ context.Context, r *Network) (admission.Warning
 	return nil, r.validateNetwork()
 }
 
-func (*Network) ValidateUpdate(_ context.Context, _, r *Network) (admission.Warnings, error) {
+func (*Network) ValidateUpdate(ctx context.Context, old, r *Network) (admission.Warnings, error) {
 	networklog.Info("validate update", "name", r.Name)
-	return nil, r.validateNetwork()
+	if err := r.validateNetwork(); err != nil {
+		return nil, err
+	}
+	if optionalInt32Changed(old.Spec.VLAN, r.Spec.VLAN) || optionalInt32Changed(old.Spec.VNI, r.Spec.VNI) {
+		if err := garpauth.Authorize(ctx, "changing spec.vlan or spec.vni on a Network"); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
+}
+
+func optionalInt32Changed(old, next *int32) bool {
+	if old == nil || next == nil {
+		return old != next
+	}
+	return *old != *next
 }
 
 func (*Network) ValidateDelete(_ context.Context, r *Network) (admission.Warnings, error) {

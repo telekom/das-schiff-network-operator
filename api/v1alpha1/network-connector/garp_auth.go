@@ -18,41 +18,19 @@ package networkconnector
 
 import (
 	"context"
-	"fmt"
-	"strings"
-	"sync"
 
-	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+	"github.com/telekom/das-schiff-network-operator/api/internal/garpauth"
 )
 
 // DefaultGratuitousARPAdminGroup is the Kubernetes group allowed to enable
 // spec.acceptGratuitousARP unless another group list is configured.
-const DefaultGratuitousARPAdminGroup = "system:masters"
-
-var (
-	garpAdminGroupsMu sync.RWMutex
-	garpAdminGroups   = []string{DefaultGratuitousARPAdminGroup}
-)
+const DefaultGratuitousARPAdminGroup = garpauth.DefaultAdminGroup
 
 // SetGratuitousARPAdminGroups configures the Kubernetes user groups that may
 // set spec.acceptGratuitousARP to true on a Layer2Attachment. An empty list
 // rejects every opt-in (fail closed).
 func SetGratuitousARPAdminGroups(groups []string) {
-	cleaned := make([]string, 0, len(groups))
-	for _, group := range groups {
-		if group = strings.TrimSpace(group); group != "" {
-			cleaned = append(cleaned, group)
-		}
-	}
-	garpAdminGroupsMu.Lock()
-	defer garpAdminGroupsMu.Unlock()
-	garpAdminGroups = cleaned
-}
-
-func gratuitousARPAdminGroups() []string {
-	garpAdminGroupsMu.RLock()
-	defer garpAdminGroupsMu.RUnlock()
-	return append([]string(nil), garpAdminGroups...)
+	garpauth.SetAdminGroups(groups)
 }
 
 func gratuitousARPRequested(r *Layer2Attachment) bool {
@@ -63,18 +41,5 @@ func gratuitousARPRequested(r *Layer2Attachment) bool {
 // bridge-policy opt-in, so ordinary Layer2Attachment write permissions do not
 // grant control over gratuitous ARP acceptance on a shared bridge.
 func authorizeGratuitousARP(ctx context.Context) error {
-	req, err := admission.RequestFromContext(ctx)
-	if err != nil {
-		return fmt.Errorf("spec.acceptGratuitousARP requires an administrator request: %w", err)
-	}
-	groups := gratuitousARPAdminGroups()
-	for _, userGroup := range req.UserInfo.Groups {
-		for _, allowed := range groups {
-			if userGroup == allowed {
-				return nil
-			}
-		}
-	}
-	return fmt.Errorf("spec.acceptGratuitousARP requires membership in an administrator group (%s); user %q is not authorized",
-		strings.Join(groups, ", "), req.UserInfo.Username)
+	return garpauth.Authorize(ctx, "spec.acceptGratuitousARP")
 }

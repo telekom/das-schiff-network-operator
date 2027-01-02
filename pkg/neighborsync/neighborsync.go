@@ -489,7 +489,7 @@ func (n *NeighborSync) replaceNeighborReachable(ifindex, family int, ip net.IP, 
 	// (it cycles REACHABLE→STALE→FAILED→deleted), so we cannot rely
 	// on the extern_learned path in handleNeighborAdd to send the G-NA
 	// in time.
-	if macChanged {
+	if macChanged && !rejectGARP {
 		if _, ok := n.sendGratuitousNeighbor.Load(bridgeIdx); ok {
 			addr, ok := netip.AddrFromSlice(ip)
 			if ok {

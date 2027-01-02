@@ -178,7 +178,7 @@ and bridging into a VRF.
 | `advertiseNeighbors` | bool | Advertise host routes for local neighbors. |
 | `createMacVLANInterface` | bool | Create a MACVLAN attach interface. |
 | `neighSuppression` | bool | Enable ARP / ND suppression. |
-| `acceptGratuitousARP` | bool | Accept gratuitous ARP on the bridge. Unset: agent default, see below. |
+| `acceptGratuitousARP` | bool | Accept gratuitous ARP on the bridge. Requires an administrator group (see below); unset: agent default. |
 | `vrf` | string | VRF to attach the Layer 2 network to (default VRF if unset). |
 | `nodeSelector` | label selector | Nodes to create the Layer 2 network on. |
 
@@ -212,8 +212,14 @@ spec:
     3. The agent default: CRA-VSR rejects, CRA-FRR accepts.
 
     Setups that move a virtual IP by gratuitous ARP, for example keepalived, need
-    `acceptGratuitousARP: true` on CRA-VSR. The CRA-VSR default changes when the
-    new agent DaemonSet rolls out, not through a `NetworkConfigRevision` canary.
+    `acceptGratuitousARP: true` on CRA-VSR. On the legacy API, enabling
+    `acceptGratuitousARP`, changing `nodeSelector` while it stays enabled, or
+    changing `id`/`vni` while it stays enabled requires membership in an
+    administrator group configured with the operator flag `--garp-admin-groups`
+    (default `system:masters`). The shipped
+    `layer2networkconfiguration-editor-role` alone is not sufficient. The
+    CRA-VSR default changes when the new agent DaemonSet rolls out, not through
+    a `NetworkConfigRevision` canary.
     When the agent starts with another gratuitous ARP policy (first start of
     this release, or a changed `NWOP_L2_ACCEPT_GARP`), it applies its unchanged
     `NodeNetworkConfig` once more, so existing bridges take the new setting

@@ -1,4 +1,7 @@
 # permissions for end users to edit layer2networkconfigurations.
+# Enabling acceptGratuitousARP (or changing its placement or segment while
+# enabled) is additionally gated by the validating webhook to administrator
+# groups, so this editor role alone cannot enable the bridge-wide exception.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

@@ -119,7 +119,10 @@ spec:
                     or 2001:db8::/32)
                   rule: isCIDR(self.cidr)
               vlan:
-                description: VLAN is the VLAN ID for this network.
+                description: |-
+                  VLAN is the VLAN ID for this network. Changing it or VNI on an existing
+                  Network requires membership in an administrator group, because a
+                  gratuitous ARP opt-in on an attachment follows this Network's segment.
                 format: int32
                 maximum: 4094
                 minimum: 1
@@ -129,7 +132,8 @@ spec:
                   VNI is the VXLAN Network Identifier for this network.
                   In BM4X (bare-metal) mode without SR-IOV, the VNI is provided by the
                   service integration engineer. The node VTEP IP comes from the underlay,
-                  not from this CRD.
+                  not from this CRD. Changing it or VLAN on an existing Network requires
+                  membership in an administrator group.
                 format: int32
                 maximum: 16777215
                 minimum: 1

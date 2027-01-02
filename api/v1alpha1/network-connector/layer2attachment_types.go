@@ -112,7 +112,9 @@ type Layer2AttachmentSpec struct {
 	// agent overrides both. Creating an attachment with true, changing it to
 	// true, or changing nodeSelector while it is true requires membership in an
 	// administrator group (operator flag --garp-admin-groups, default
-	// system:masters).
+	// system:masters). Changing the referenced Network's spec.vlan or spec.vni
+	// also requires an administrator group so the opt-in cannot follow the
+	// Network to a different bridge.
 	// +optional
 	AcceptGratuitousARP *bool `json:"acceptGratuitousARP,omitempty"`
 

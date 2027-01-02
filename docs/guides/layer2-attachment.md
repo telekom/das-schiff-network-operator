@@ -334,16 +334,23 @@ spec:
     flag `--garp-admin-groups` (default `system:masters`). Ordinary
     `Layer2Attachment` write permissions alone are not enough; removing the
     opt-in or updating unrelated fields does not require the admin group.
+    Because the opt-in follows the referenced `Network`, changing `spec.vlan` or
+    `spec.vni` on a `Network` also requires membership in an administrator group
+    on workload clusters (validating webhook) and on the management cluster
+    (`config/management` policy), so an approved opt-in cannot move to a
+    different bridge.
 
     On a management cluster that syncs intent to workload clusters, the
     workload operator only sees the `network-sync` client, not the author of the
     change. Install `config/management` (including its
-    `ValidatingAdmissionPolicy`, Kubernetes 1.30+) so the group check runs on the management
-    cluster against the author's groups; keep the policy's group list in sync
-    with the workload operator's `--garp-admin-groups`. The workload operator
-    still requires the `network-sync` client identity to be an administrator
-    there (its CAPI kubeconfig is normally cluster-admin, i.e. `system:masters`;
-    otherwise include its group in `--garp-admin-groups`).
+    `ValidatingAdmissionPolicy`, Kubernetes 1.30+) so the group checks for the
+    attachment opt-in and for Network `spec.vlan`/`spec.vni` changes run on
+    the management cluster against the author's groups; keep the policy's
+    group list in sync with the workload operator's `--garp-admin-groups`.
+    The workload operator still requires the `network-sync` client identity to
+    be an administrator there (its CAPI kubeconfig is normally cluster-admin,
+    i.e. `system:masters`; otherwise include its group in
+    `--garp-admin-groups`).
     The CRA-VSR default changes when the
     new agent DaemonSet rolls out, not through a `NetworkConfigRevision` canary.
     When the agent starts with another gratuitous ARP policy (first start of

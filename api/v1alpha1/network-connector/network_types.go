@@ -35,7 +35,9 @@ type NetworkSpec struct {
 	// +optional
 	IPv6 *IPNetwork `json:"ipv6,omitempty"`
 
-	// VLAN is the VLAN ID for this network.
+	// VLAN is the VLAN ID for this network. Changing it or VNI on an existing
+	// Network requires membership in an administrator group, because a
+	// gratuitous ARP opt-in on an attachment follows this Network's segment.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=4094
@@ -44,7 +46,8 @@ type NetworkSpec struct {
 	// VNI is the VXLAN Network Identifier for this network.
 	// In BM4X (bare-metal) mode without SR-IOV, the VNI is provided by the
 	// service integration engineer. The node VTEP IP comes from the underlay,
-	// not from this CRD.
+	// not from this CRD. Changing it or VLAN on an existing Network requires
+	// membership in an administrator group.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=16777215

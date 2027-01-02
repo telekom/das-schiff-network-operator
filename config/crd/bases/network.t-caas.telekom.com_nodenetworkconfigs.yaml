@@ -4058,6 +4058,12 @@ spec:
                 description: LastAppliedRevision stores hash of the NodeConfigRevision
                   that was last applied to the node.
                 type: string
+              lastAttemptedPolicyID:
+                description: |-
+                  LastAttemptedPolicyID identifies the agent policy/state ID
+                  (ReconcilerOptions.AppliedStateID) of the last provisioning attempt.
+                  An invalid configuration is skipped only while this matches the current ID.
+                type: string
               lastSuccessfulConfigHash:
                 description: |-
                   LastSuccessfulConfigHash identifies the resolved configuration last successfully provisioned.

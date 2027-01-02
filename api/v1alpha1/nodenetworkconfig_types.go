@@ -364,6 +364,10 @@ type NodeNetworkConfigStatus struct {
 	LastAppliedRevision string `json:"lastAppliedRevision,omitempty"`
 	// LastAppliedConfigHash identifies the resolved configuration last attempted by the node agent.
 	LastAppliedConfigHash string `json:"lastAppliedConfigHash,omitempty"`
+	// LastAttemptedPolicyID identifies the agent policy/state ID
+	// (ReconcilerOptions.AppliedStateID) of the last provisioning attempt.
+	// An invalid configuration is skipped only while this matches the current ID.
+	LastAttemptedPolicyID string `json:"lastAttemptedPolicyID,omitempty"`
 	// LastSuccessfulRevision identifies the revision last successfully provisioned by the node agent.
 	LastSuccessfulRevision string `json:"lastSuccessfulRevision,omitempty"`
 	// LastSuccessfulConfigHash identifies the resolved configuration last successfully provisioned.

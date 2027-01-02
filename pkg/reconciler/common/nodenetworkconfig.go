@@ -182,8 +182,9 @@ func (r *NodeNetworkConfigReconciler) Reconcile(ctx context.Context) (ctrl.Resul
 		return ctrl.Result{}, nil
 	}
 
-	// NodeNetworkConfig is invalid - discard
-	if cfg.Status.ConfigStatus == operator.StatusInvalid && configAttempted(cfg) && !cfg.HasSuccessfulConfig() {
+	// NodeNetworkConfig is invalid - discard only while the same policy was attempted.
+	if cfg.Status.ConfigStatus == operator.StatusInvalid && configAttempted(cfg) &&
+		cfg.Status.LastAttemptedPolicyID == r.appliedStateID && !cfg.HasSuccessfulConfig() {
 		r.logger.Info("skipping invalid NodeNetworkConfig", "name", cfg.Name)
 		return ctrl.Result{}, nil
 	}
@@ -290,17 +291,19 @@ func (r *NodeNetworkConfigReconciler) invalidateAndRestore(
 	reason string,
 	errorMsg string,
 ) error {
-	if err := r.invalidateNodeNetworkConfig(ctx, cfg, reason, errorMsg); err != nil {
-		return err
-	}
-
-	// try to restore previously known good NodeNetworkConfig
+	// Restore the previously known good NodeNetworkConfig locally first, so a
+	// failed status write (for example while the API server is unreachable)
+	// cannot skip the restore.
 	r.logger.Info("restoring previous NodeNetworkConfig")
+	var restoreErr error
 	if err := r.restoreNodeNetworkConfig(ctx); err != nil {
-		return fmt.Errorf("error restoring NodeNetworkConfig: %w", err)
+		restoreErr = fmt.Errorf("error restoring NodeNetworkConfig: %w", err)
 	}
 
-	return nil
+	if err := r.invalidateNodeNetworkConfig(ctx, cfg, reason, errorMsg); err != nil {
+		return errors.Join(err, restoreErr)
+	}
+	return restoreErr
 }
 
 func (r *NodeNetworkConfigReconciler) restoreNodeNetworkConfig(ctx context.Context) error {
@@ -354,6 +357,8 @@ func (r *NodeNetworkConfigReconciler) processConfig(
 	ctx context.Context,
 	cfg *v1alpha1.NodeNetworkConfig,
 ) (ctrl.Result, error) {
+	cfg.Status.LastAttemptedPolicyID = r.appliedStateID
+
 	// set NodeNetworkConfig status as provisioning
 	if err := SetStatus(ctx, r.client, cfg, operator.StatusProvisioning, r.logger); err != nil {
 		return ctrl.Result{}, fmt.Errorf("error setting NodeNetworkConfig status %s: %w", operator.StatusProvisioning, err)

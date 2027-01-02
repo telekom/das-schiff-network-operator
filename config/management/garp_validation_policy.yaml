@@ -43,3 +43,44 @@ metadata:
 spec:
   policyName: network-operator-layer2attachment-garp-admin
   validationActions: ["Deny"]
+---
+# An approved gratuitous-ARP opt-in follows the referenced Network's current
+# VLAN and VNI. Require an administrator to change either field so the opt-in
+# cannot be carried over to a different bridge by editing the Network.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: network-operator-network-segment-admin
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["network-connector.sylvaproject.org"]
+        apiVersions: ["v1alpha1"]
+        operations: ["UPDATE"]
+        resources: ["networks"]
+  variables:
+    - name: vlanUnchanged
+      expression: >-
+        has(oldObject.spec.vlan) == has(object.spec.vlan) &&
+        (!has(object.spec.vlan) || oldObject.spec.vlan == object.spec.vlan)
+    - name: vniUnchanged
+      expression: >-
+        has(oldObject.spec.vni) == has(object.spec.vni) &&
+        (!has(object.spec.vni) || oldObject.spec.vni == object.spec.vni)
+  validations:
+    - expression: >-
+        (variables.vlanUnchanged && variables.vniUnchanged) ||
+        request.userInfo.groups.exists(group, group == 'system:masters')
+      message: >-
+        Changing spec.vlan or spec.vni of a Network requires membership in an
+        administrator group (system:masters by default), because a gratuitous
+        ARP opt-in follows the referenced Network's segment.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: network-operator-network-segment-admin
+spec:
+  policyName: network-operator-network-segment-admin
+  validationActions: ["Deny"]

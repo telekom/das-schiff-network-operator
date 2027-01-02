@@ -114,7 +114,7 @@ func parseFlags() *operatorConfig {
 		"Namespace to watch for intent CRDs. Empty string means all namespaces (cluster-wide). "+
 			"Defaults to 'default' to avoid accidentally reconciling CRDs from all namespaces on first deployment.")
 	flag.StringVar(&cfg.garpAdminGroups, "garp-admin-groups", networkconnector.DefaultGratuitousARPAdminGroup,
-		"Comma-separated Kubernetes user groups allowed to set spec.acceptGratuitousARP=true on Layer2Attachment resources.")
+		"Comma-separated Kubernetes user groups allowed to enable spec.acceptGratuitousARP or change Network segments.")
 	flag.StringVar(&cfg.healthAddr, "health-addr", ":7085",
 		"bind address of health/readiness probes")
 	flag.StringVar(&cfg.metricsAddr, "metrics-addr", ":7084",
@@ -315,6 +315,9 @@ func setupIntentReconciler(mgr manager.Manager, apiTimeout time.Duration, cfg *o
 	if err = (&networkv1alpha1.VRFRouteConfiguration{}).SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for VRFRouteConfiguration: %w", err)
 	}
+	if err = (&networkv1alpha1.Layer2NetworkConfiguration{}).SetupWebhookWithManager(mgr); err != nil {
+		return fmt.Errorf("unable to create webhook for Layer2NetworkConfiguration: %w", err)
+	}
 
 	if err = (&networkconnector.Network{}).SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for Network: %w", err)
@@ -406,6 +409,9 @@ func setupLegacyReconcilers(mgr manager.Manager, apiTimeout time.Duration, cfg *
 
 	if err = (&networkv1alpha1.VRFRouteConfiguration{}).SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for VRFRouteConfiguration: %w", err)
+	}
+	if err = (&networkv1alpha1.Layer2NetworkConfiguration{}).SetupWebhookWithManager(mgr); err != nil {
+		return fmt.Errorf("unable to create webhook for Layer2NetworkConfiguration: %w", err)
 	}
 
 	return nil

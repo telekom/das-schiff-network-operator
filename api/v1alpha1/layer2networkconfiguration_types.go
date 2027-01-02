@@ -65,6 +65,8 @@ type Layer2NetworkConfigurationSpec struct {
 	// Accept gratuitous ARP on the bridge of this network, for setups that move a virtual IP by
 	// gratuitous ARP, for example keepalived. When false, the agent default applies: CRA-VSR
 	// rejects gratuitous ARP, CRA-FRR accepts it, and NWOP_L2_ACCEPT_GARP on the agent overrides both.
+	// Enabling it, changing nodeSelector while it is enabled, or changing the VLAN/VNI while it is
+	// enabled requires membership in an administrator group (operator flag --garp-admin-groups).
 	AcceptGratuitousARP bool `json:"acceptGratuitousARP,omitempty"`
 
 	// VRF to attach Layer2 network to, default if not set

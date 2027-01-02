@@ -108,6 +108,8 @@ var _ = BeforeSuite(func() {
 
 	err = (&VRFRouteConfiguration{}).SetupWebhookWithManager(mgr)
 	Expect(err).NotTo(HaveOccurred())
+	err = (&Layer2NetworkConfiguration{}).SetupWebhookWithManager(mgr)
+	Expect(err).NotTo(HaveOccurred())
 
 	//+kubebuilder:scaffold:webhook
 

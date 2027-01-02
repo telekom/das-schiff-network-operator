@@ -281,6 +281,7 @@ var _ = Describe("replaceNeighborReachable with gratuitous ARP rejected", func()
 			sendNeighborRequestFn:    noopSendNeighborRequest,
 			sendGratuitousNeighborFn: noopSendGratuitous,
 		}
+		ns.sendGratuitousNeighbor.Store(20, struct{}{})
 		ns.SetAcceptGratuitousARP(20, false)
 		nlOps.EXPECT().LinkByIndex(10).Return(vlan, nil)
 	})
@@ -334,5 +335,39 @@ var _ = Describe("replaceNeighborReachable with gratuitous ARP rejected", func()
 		nlOps.EXPECT().NeighList(20, unix.AF_INET).Return(nil, nil)
 		nlOps.EXPECT().NeighSet(gomock.Any()).Return(nil)
 		Expect(ns.replaceNeighborReachable(10, unix.AF_INET, ip, mac, true)).To(Succeed())
+	})
+
+	It("does not broadcast a changed MAC from gratuitous ARP on a rejecting bridge", func() {
+		sent := 0
+		ns.sendGratuitousNeighborFn = func(_ int, _ netip.Addr, _ net.HardwareAddr) { sent++ }
+		oldMAC := [6]byte{0x02, 0, 0, 0, 0, 1}
+		nlOps.EXPECT().NeighList(20, unix.AF_INET).Return([]netlink.Neigh{{IP: ip, HardwareAddr: net.HardwareAddr(oldMAC[:])}}, nil)
+		nlOps.EXPECT().NeighSet(gomock.Any()).DoAndReturn(func(n *netlink.Neigh) error {
+			Expect(n.State).To(Equal(netlink.NUD_STALE))
+			return nil
+		})
+		Expect(ns.replaceNeighborReachable(10, unix.AF_INET, ip, mac, true)).To(Succeed())
+		Expect(sent).To(Equal(0))
+	})
+
+	It("broadcasts a changed MAC from an ordinary ARP reply on a rejecting bridge", func() {
+		sent := 0
+		ns.sendGratuitousNeighborFn = func(_ int, _ netip.Addr, _ net.HardwareAddr) { sent++ }
+		oldMAC := [6]byte{0x02, 0, 0, 0, 0, 1}
+		nlOps.EXPECT().NeighList(20, unix.AF_INET).Return([]netlink.Neigh{{IP: ip, HardwareAddr: net.HardwareAddr(oldMAC[:])}}, nil)
+		nlOps.EXPECT().NeighSet(gomock.Any()).Return(nil)
+		Expect(ns.replaceNeighborReachable(10, unix.AF_INET, ip, mac, false)).To(Succeed())
+		Expect(sent).To(Equal(1))
+	})
+
+	It("broadcasts a changed MAC from gratuitous ARP on an accepting bridge", func() {
+		sent := 0
+		ns.sendGratuitousNeighborFn = func(_ int, _ netip.Addr, _ net.HardwareAddr) { sent++ }
+		ns.SetAcceptGratuitousARP(20, true)
+		oldMAC := [6]byte{0x02, 0, 0, 0, 0, 1}
+		nlOps.EXPECT().NeighList(20, unix.AF_INET).Return([]netlink.Neigh{{IP: ip, HardwareAddr: net.HardwareAddr(oldMAC[:])}}, nil)
+		nlOps.EXPECT().NeighSet(gomock.Any()).Return(nil)
+		Expect(ns.replaceNeighborReachable(10, unix.AF_INET, ip, mac, true)).To(Succeed())
+		Expect(sent).To(Equal(1))
 	})
 })
