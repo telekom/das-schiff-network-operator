@@ -113,13 +113,18 @@ func (t *watchedTransport) Close() error {
 	return t.Transport.Close() //nolint:wrapcheck // plain decorator
 }
 
+// connectTimeout is short, because a SYN that is lost while the router boots
+// must not cost the whole timeout.
+const connectTimeout = 5 * time.Second
+
 func NewNetconf(urls []string, user, pwd string, timeout time.Duration) *Netconf {
 	return &Netconf{
 		urls:    urls,
 		timeout: timeout,
 		lost:    make(chan struct{}, 1),
 		sshConfig: &ssh.ClientConfig{
-			User: user,
+			Timeout: connectTimeout,
+			User:    user,
 			Auth: []ssh.AuthMethod{
 				ssh.Password(pwd),
 			},
