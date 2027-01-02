@@ -708,19 +708,21 @@ func TestL2ABuilder_DisableAnycast(t *testing.T) {
 				Spec:       nc.DestinationSpec{VRFRef: ptr("vrf-1")},
 			},
 		},
-		Layer2Attachments: []nc.Layer2Attachment{
-			{
-				ObjectMeta: metav1.ObjectMeta{Name: "l2a-1"},
-				Spec: nc.Layer2AttachmentSpec{
-					NetworkRef:     "net-1",
-					DisableAnycast: ptr(true),
-					Destinations: &metav1.LabelSelector{
-						MatchLabels: map[string]string{"x": "y"},
-					},
-				},
+	}
+
+	l2a := nc.Layer2Attachment{
+		ObjectMeta: metav1.ObjectMeta{Name: "l2a-1"},
+		Spec: nc.Layer2AttachmentSpec{
+			NetworkRef:          "net-1",
+			DisableAnycast:      ptr(true),
+			AcceptGratuitousARP: ptr(true),
+			Destinations: &metav1.LabelSelector{
+				MatchLabels: map[string]string{"x": "y"},
 			},
 		},
 	}
+	nc.SetGratuitousARPApproval(&l2a, &nc.Network{Spec: nc.NetworkSpec{VLAN: ptr(int32(100)), VNI: ptr(int32(10100))}})
+	data.Layer2Attachments = []nc.Layer2Attachment{l2a}
 
 	result, err := b.Build(context.Background(), data)
 	if err != nil {
@@ -731,6 +733,117 @@ func TestL2ABuilder_DisableAnycast(t *testing.T) {
 	if l2.IRB != nil {
 		t.Error("expected nil IRB when anycast is disabled")
 	}
+	if !l2.AcceptGratuitousARP {
+		t.Error("expected AcceptGratuitousARP enabled for the approved segment")
+	}
+}
+
+func TestL2ABuilder_AcceptGratuitousARPRequiresMatchingApprovedSegment(t *testing.T) {
+	b := NewL2ABuilder()
+	network := &nc.Network{Spec: nc.NetworkSpec{VLAN: ptr(int32(100)), VNI: ptr(int32(10100))}}
+
+	newL2A := func() nc.Layer2Attachment {
+		return nc.Layer2Attachment{
+			ObjectMeta: metav1.ObjectMeta{Name: "l2a-garp", Namespace: "default"},
+			Spec: nc.Layer2AttachmentSpec{
+				NetworkRef:          "net-1",
+				AcceptGratuitousARP: ptr(true),
+			},
+		}
+	}
+	resolved := func(vlan, vni *int32) *resolver.ResolvedNetwork {
+		return &resolver.ResolvedNetwork{
+			Name: "net-1",
+			Spec: nc.NetworkSpec{VLAN: vlan, VNI: vni},
+		}
+	}
+
+	tests := []struct {
+		name     string
+		approved *nc.Network
+		resolved *resolver.ResolvedNetwork
+		mutate   func(*nc.Layer2Attachment)
+		want     bool
+	}{
+		{
+			name:     "matching approved segment enables opt-in",
+			approved: network,
+			resolved: resolved(ptr(int32(100)), ptr(int32(10100))),
+			want:     true,
+		},
+		{
+			name:     "missing approval annotation keeps opt-in disabled",
+			resolved: resolved(ptr(int32(100)), ptr(int32(10100))),
+			want:     false,
+		},
+		{
+			name:     "no Network at approval keeps opt-in disabled",
+			approved: nil,
+			resolved: resolved(ptr(int32(100)), ptr(int32(10100))),
+			want:     false,
+		},
+		{
+			name:     "resolved VLAN changed keeps opt-in disabled",
+			approved: network,
+			resolved: resolved(ptr(int32(200)), ptr(int32(10100))),
+			want:     false,
+		},
+		{
+			name:     "resolved VNI changed keeps opt-in disabled",
+			approved: network,
+			resolved: resolved(ptr(int32(100)), ptr(int32(20200))),
+			want:     false,
+		},
+		{
+			name:     "VNI added after approval keeps opt-in disabled",
+			approved: &nc.Network{Spec: nc.NetworkSpec{VLAN: ptr(int32(100))}},
+			resolved: resolved(ptr(int32(100)), ptr(int32(10100))),
+			want:     false,
+		},
+		{
+			name:     "placement change without new approval keeps opt-in disabled",
+			approved: network,
+			resolved: resolved(ptr(int32(100)), ptr(int32(10100))),
+			mutate: func(l2a *nc.Layer2Attachment) {
+				l2a.Spec.NodeSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"role": "worker"}}
+			},
+			want: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			l2a := newL2A()
+			if tc.approved != nil || tc.name == "no Network at approval keeps opt-in disabled" {
+				nc.SetGratuitousARPApproval(&l2a, tc.approved)
+			}
+			if tc.mutate != nil {
+				tc.mutate(&l2a)
+			}
+			l2, err := b.buildLayer2(&l2a, tc.resolved, "", nil)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, l2.AcceptGratuitousARP)
+		})
+	}
+}
+
+func TestL2ABuilder_ReapprovalAfterPlacementChangeMatchesNewSegment(t *testing.T) {
+	b := NewL2ABuilder()
+	network := &nc.Network{Spec: nc.NetworkSpec{VLAN: ptr(int32(200)), VNI: ptr(int32(20200))}}
+	l2a := nc.Layer2Attachment{
+		ObjectMeta: metav1.ObjectMeta{Name: "l2a-garp", Namespace: "default"},
+		Spec: nc.Layer2AttachmentSpec{
+			NetworkRef:          "net-1",
+			AcceptGratuitousARP: ptr(true),
+		},
+	}
+	nc.SetGratuitousARPApproval(&l2a, &nc.Network{Spec: nc.NetworkSpec{VLAN: ptr(int32(100)), VNI: ptr(int32(10100))}})
+	l2a.Spec.NodeSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"role": "worker"}}
+	nc.SetGratuitousARPApproval(&l2a, network)
+
+	l2, err := b.buildLayer2(&l2a, &resolver.ResolvedNetwork{Name: "net-1", Spec: network.Spec}, "", nil)
+	require.NoError(t, err)
+	assert.True(t, l2.AcceptGratuitousARP)
 }
 
 func TestL2ABuilder_VNIWithoutVLAN_SkipsWithError(t *testing.T) {

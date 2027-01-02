@@ -178,6 +178,7 @@ and bridging into a VRF.
 | `advertiseNeighbors` | bool | Advertise host routes for local neighbors. |
 | `createMacVLANInterface` | bool | Create a MACVLAN attach interface. |
 | `neighSuppression` | bool | Enable ARP / ND suppression. |
+| `acceptGratuitousARP` | bool | Accept gratuitous ARP on the bridge. Requires an administrator group (see below); unset: agent default. |
 | `vrf` | string | VRF to attach the Layer 2 network to (default VRF if unset). |
 | `nodeSelector` | label selector | Nodes to create the Layer 2 network on. |
 
@@ -199,6 +200,77 @@ spec:
     matchLabels:
       node-role.kubernetes.io/worker: ""
 ```
+
+!!! warning "CRA-VSR rejects gratuitous ARP by default"
+    On CRA-VSR nodes the bridge of a Layer 2 network ignores gratuitous ARP, so a
+    workload cannot announce another address of the network. CRA-FRR nodes keep
+    accepting it. Whether a bridge accepts gratuitous ARP is decided in this order:
+
+    1. `acceptGratuitousARP: true` on the network: accept.
+    2. `NWOP_L2_ACCEPT_GARP` on the agent DaemonSet: `always` accepts and `never`
+       rejects on every bridge of the node. Other values are ignored with a warning.
+    3. The agent default: CRA-VSR rejects, CRA-FRR accepts.
+
+    Setups that move a virtual IP by gratuitous ARP, for example keepalived, need
+    `acceptGratuitousARP: true` on CRA-VSR. On the legacy API, enabling
+    `acceptGratuitousARP`, changing `nodeSelector` while it stays enabled, or
+    changing `id`/`vni` while it stays enabled requires membership in an
+    administrator group configured with the operator flag `--garp-admin-groups`
+    (default `system:masters`). The shipped
+    `layer2networkconfiguration-editor-role` alone is not sufficient.
+
+    !!! warning "API authorization change also applies to CRA-FRR"
+        These administrator-group checks are API authorization changes separate
+        from the CRA-VSR runtime default, so they also apply on CRA-FRR clusters.
+        On the intent API, changing a `Network`'s `spec.vlan` or `spec.vni`
+        requires the same group membership even when no attachment opts in.
+        Before upgrading, add existing editor and provisioning-automation groups
+        to `--garp-admin-groups` (and update the literal `'system:masters'`
+        expressions in `config/management/garp_validation_policy.yaml` on
+        management clusters; see the [Layer2Attachment guide](../guides/layer2-attachment.md)).
+        Otherwise those updates are denied after the upgrade. The
+        CRA-VSR default changes when the new agent DaemonSet rolls out, not
+        through a `NetworkConfigRevision` canary.
+    When the agent starts with another gratuitous ARP policy (first start of
+    this release, or a changed `NWOP_L2_ACCEPT_GARP`), it applies its unchanged
+    `NodeNetworkConfig` once more, so existing bridges take the new setting
+    without a network change. On CRA-FRR, upgrade the CRA before the agent: an
+    older CRA ignores the setting without an error. If the agent came first,
+    restart its pod after the CRA upgrade to apply the configuration again.
+
+    If applying or the health check after it fails, the agent restores the last
+    configuration that worked, with the gratuitous ARP policy it was applied with.
+    Both are in the file that `--nodenetworkconfig-path` names. The shipped
+    DaemonSets keep this file inside the container, so it is gone after a pod or
+    container restart, also after a changed `NWOP_L2_ACCEPT_GARP`. Until the new
+    agent has applied a configuration once, it has nothing to restore: the node
+    keeps what the failed attempt left, and the agent reports the error and tries
+    again if the configuration worked on this node before. To accept
+    gratuitous ARP again as before this release, set `NWOP_L2_ACCEPT_GARP=always`,
+    also if the variable was unset then. Put the file on a `hostPath` to restore
+    across restarts.
+
+    On CRA-FRR, rejecting needs `net.ipv4.conf.all.arp_accept=0` in the network
+    namespace of the CRA, which is the kernel default. The kernel uses the larger
+    of the global and the bridge value, so with another global value the kernel
+    still accepts gratuitous ARP on every bridge. The CRA does not check this.
+
+    Limit on CRA-FRR: rejecting covers only gratuitous ARP, where the sender and
+    target address are the same. Neighbour sync still learns from an unsolicited
+    ARP reply with a different target address and creates an entry for it,
+    because nodes with anycast gateways receive replies to other nodes' requests.
+    That is looser than the kernel with `arp_accept=0`.
+
+    Neighbour sync also reads the policy and the neighbour table before it writes
+    an entry, and the kernel has no "update only" request. So one gratuitous ARP
+    can still leave an entry on a rejecting bridge if it arrives in the moment in
+    which the entry of that address expires, or in which the policy changes to
+    reject. From then on it is an existing entry: it stays while its sender
+    answers, and later gratuitous ARP can update it.
+
+    Rejecting also only stops new entries: gratuitous ARP still changes the MAC
+    address of an entry that exists, so it does not stop a workload from taking
+    over an address that is already in use.
 
 ## Legacy traffic mirroring (MirrorTarget + MirrorSelector)
 

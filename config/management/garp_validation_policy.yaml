@@ -1,0 +1,90 @@
+# Enforce the gratuitous-ARP opt-in on the management cluster, where the
+# request carries the author's identity. The workload-cluster operator sees the
+# network-sync client instead. The allowed groups are the literal
+# 'system:masters' expressions below: replace them with the same groups
+# configured in the workload operator's --garp-admin-groups flag (default
+# system:masters) BEFORE upgrading. These checks are API authorization changes
+# that also apply on CRA-FRR clusters, even when no attachment opts in.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: network-operator-layer2attachment-garp-admin
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["network-connector.sylvaproject.org"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["layer2attachments"]
+  variables:
+    - name: garpRequested
+      expression: "has(object.spec.acceptGratuitousARP) && object.spec.acceptGratuitousARP == true"
+    - name: garpAlreadyRequested
+      expression: "oldObject != null && has(oldObject.spec.acceptGratuitousARP) && oldObject.spec.acceptGratuitousARP == true"
+    - name: nodeSelectorChanged
+      expression: >-
+        oldObject != null && (
+          (has(oldObject.spec.nodeSelector) != has(object.spec.nodeSelector)) ||
+          (has(oldObject.spec.nodeSelector) && has(object.spec.nodeSelector) &&
+           oldObject.spec.nodeSelector != object.spec.nodeSelector)
+        )
+  validations:
+    - expression: >-
+        !variables.garpRequested ||
+        (variables.garpAlreadyRequested && !variables.nodeSelectorChanged) ||
+        request.userInfo.groups.exists(group, group == 'system:masters')
+      message: >-
+        Setting spec.acceptGratuitousARP=true, or changing spec.nodeSelector
+        while it is enabled, requires membership in an administrator group
+        (often system:masters; configure the group list before upgrading).
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: network-operator-layer2attachment-garp-admin
+spec:
+  policyName: network-operator-layer2attachment-garp-admin
+  validationActions: ["Deny"]
+---
+# Changing a Network's VLAN or VNI requires an administrator even when no
+# attachment opts in, and also on CRA-FRR clusters. This keeps an approved
+# gratuitous-ARP opt-in bound to its segment and is a separate API
+# authorization change: configure the group list before upgrading.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: network-operator-network-segment-admin
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["network-connector.sylvaproject.org"]
+        apiVersions: ["v1alpha1"]
+        operations: ["UPDATE"]
+        resources: ["networks"]
+  variables:
+    - name: vlanUnchanged
+      expression: >-
+        has(oldObject.spec.vlan) == has(object.spec.vlan) &&
+        (!has(object.spec.vlan) || oldObject.spec.vlan == object.spec.vlan)
+    - name: vniUnchanged
+      expression: >-
+        has(oldObject.spec.vni) == has(object.spec.vni) &&
+        (!has(object.spec.vni) || oldObject.spec.vni == object.spec.vni)
+  validations:
+    - expression: >-
+        (variables.vlanUnchanged && variables.vniUnchanged) ||
+        request.userInfo.groups.exists(group, group == 'system:masters')
+      message: >-
+        Changing spec.vlan or spec.vni of a Network requires membership in an
+        administrator group (often system:masters; configure the group list
+        before upgrading), even when no attachment opts in.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: network-operator-network-segment-admin
+spec:
+  policyName: network-operator-network-segment-admin
+  validationActions: ["Deny"]

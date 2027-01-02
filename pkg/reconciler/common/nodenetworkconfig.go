@@ -46,12 +46,17 @@ const (
 	NodeNetworkConfigFilePerm = 0o600
 	// TaintRemovalRequeueTime is the delay before retrying taint removal after a conflict.
 	TaintRemovalRequeueTime = 30 * time.Second
+	// AppliedStateAnnotation holds, on the saved NodeNetworkConfig, the
+	// ReconcilerOptions.AppliedStateID it was applied with.
+	AppliedStateAnnotation = "network.t-caas.telekom.com/applied-state-id"
 )
 
 // ConfigApplier is an interface for applying network configuration.
 // Each agent implements this interface with its own logic.
 type ConfigApplier interface {
-	// ApplyConfig applies the network configuration.
+	// ApplyConfig applies the network configuration. If the agent has an
+	// AppliedStateID, the AppliedStateAnnotation of cfg holds the one to render
+	// with: the current ID, or for a restore the ID cfg was applied with.
 	ApplyConfig(ctx context.Context, cfg *v1alpha1.NodeNetworkConfig) error
 }
 
@@ -68,6 +73,12 @@ type ReconcilerOptions struct {
 	// node's NodeNetworkConfig.status.asNumber so the operator can report the
 	// server ASN on BGPPeering status. Zero means unset (nothing is surfaced).
 	LocalASN int
+
+	// AppliedStateID identifies what, besides the spec, decides how the agent
+	// renders a NodeNetworkConfig: policy versions and environment overrides.
+	// A saved configuration applied under another ID is applied again, so a
+	// changed policy or override reaches the existing configuration.
+	AppliedStateID string
 }
 
 // NodeNetworkConfigReconciler handles the common reconciliation logic for NodeNetworkConfig.
@@ -80,6 +91,7 @@ type NodeNetworkConfigReconciler struct {
 	NodeNetworkConfigPath     string
 	restoreOnReconcileFailure bool
 	localASN                  int64
+	appliedStateID            string
 }
 
 // NewNodeNetworkConfigReconciler creates a new NodeNetworkConfigReconciler.
@@ -97,6 +109,7 @@ func NewNodeNetworkConfigReconciler(
 		NodeNetworkConfigPath:     nodeNetworkConfigPath,
 		restoreOnReconcileFailure: opts.RestoreOnReconcileFailure,
 		localASN:                  int64(opts.LocalASN),
+		appliedStateID:            opts.AppliedStateID,
 	}
 
 	nc, err := healthcheck.LoadConfig(healthcheck.NetHealthcheckFile)
@@ -143,7 +156,8 @@ func (r *NodeNetworkConfigReconciler) Reconcile(ctx context.Context) (ctrl.Resul
 	asnNeedsWrite := cfg.Status.ASNumber != r.localASN
 	cfg.Status.ASNumber = r.localASN
 
-	if r.NodeNetworkConfig != nil && sameAppliedConfig(r.NodeNetworkConfig.Spec, cfg.Spec) {
+	if r.NodeNetworkConfig != nil && r.NodeNetworkConfig.Annotations[AppliedStateAnnotation] == r.appliedStateID &&
+		sameAppliedConfig(r.NodeNetworkConfig.Spec, cfg.Spec) {
 		// replace in-memory working NodeNetworkConfig and store it on the disk
 		if err := r.storeConfig(cfg, r.NodeNetworkConfigPath); err != nil {
 			return ctrl.Result{}, fmt.Errorf("error saving NodeNetworkConfig status: %w", err)
@@ -168,8 +182,9 @@ func (r *NodeNetworkConfigReconciler) Reconcile(ctx context.Context) (ctrl.Resul
 		return ctrl.Result{}, nil
 	}
 
-	// NodeNetworkConfig is invalid - discard
-	if cfg.Status.ConfigStatus == operator.StatusInvalid && configAttempted(cfg) && !cfg.HasSuccessfulConfig() {
+	// NodeNetworkConfig is invalid - discard only while the same policy was attempted.
+	if cfg.Status.ConfigStatus == operator.StatusInvalid && configAttempted(cfg) &&
+		cfg.Status.LastAttemptedPolicyID == r.appliedStateID && !cfg.HasSuccessfulConfig() {
 		r.logger.Info("skipping invalid NodeNetworkConfig", "name", cfg.Name)
 		return ctrl.Result{}, nil
 	}
@@ -213,11 +228,21 @@ func configAttempted(cfg *v1alpha1.NodeNetworkConfig) bool {
 		(cfg.Spec.ConfigHash == "" || cfg.Spec.ConfigHash == cfg.Status.LastAppliedConfigHash)
 }
 
+// withAppliedState returns cfg marked with the current AppliedStateID.
+func (r *NodeNetworkConfigReconciler) withAppliedState(cfg *v1alpha1.NodeNetworkConfig) *v1alpha1.NodeNetworkConfig {
+	if r.appliedStateID == "" {
+		return cfg
+	}
+	cfg = cfg.DeepCopy()
+	metav1.SetMetaDataAnnotation(&cfg.ObjectMeta, AppliedStateAnnotation, r.appliedStateID)
+	return cfg
+}
+
 func (r *NodeNetworkConfigReconciler) storeConfig(
 	cfg *v1alpha1.NodeNetworkConfig,
 	path string,
 ) error {
-	r.NodeNetworkConfig = cfg
+	r.NodeNetworkConfig = r.withAppliedState(cfg)
 
 	// save working NodeNetworkConfig
 	c, err := json.MarshalIndent(*r.NodeNetworkConfig, "", " ")
@@ -266,17 +291,19 @@ func (r *NodeNetworkConfigReconciler) invalidateAndRestore(
 	reason string,
 	errorMsg string,
 ) error {
-	if err := r.invalidateNodeNetworkConfig(ctx, cfg, reason, errorMsg); err != nil {
-		return err
-	}
-
-	// try to restore previously known good NodeNetworkConfig
+	// Restore the previously known good NodeNetworkConfig locally first, so a
+	// failed status write (for example while the API server is unreachable)
+	// cannot skip the restore.
 	r.logger.Info("restoring previous NodeNetworkConfig")
+	var restoreErr error
 	if err := r.restoreNodeNetworkConfig(ctx); err != nil {
-		return fmt.Errorf("error restoring NodeNetworkConfig: %w", err)
+		restoreErr = fmt.Errorf("error restoring NodeNetworkConfig: %w", err)
 	}
 
-	return nil
+	if err := r.invalidateNodeNetworkConfig(ctx, cfg, reason, errorMsg); err != nil {
+		return errors.Join(err, restoreErr)
+	}
+	return restoreErr
 }
 
 func (r *NodeNetworkConfigReconciler) restoreNodeNetworkConfig(ctx context.Context) error {
@@ -330,13 +357,15 @@ func (r *NodeNetworkConfigReconciler) processConfig(
 	ctx context.Context,
 	cfg *v1alpha1.NodeNetworkConfig,
 ) (ctrl.Result, error) {
+	cfg.Status.LastAttemptedPolicyID = r.appliedStateID
+
 	// set NodeNetworkConfig status as provisioning
 	if err := SetStatus(ctx, r.client, cfg, operator.StatusProvisioning, r.logger); err != nil {
 		return ctrl.Result{}, fmt.Errorf("error setting NodeNetworkConfig status %s: %w", operator.StatusProvisioning, err)
 	}
 
 	// reconcile NodeNetworkConfig
-	if err := r.doReconciliation(ctx, cfg); err != nil {
+	if err := r.doReconciliation(ctx, r.withAppliedState(cfg)); err != nil {
 		reconcileErrMsg := err.Error()
 		// if reconciliation failed set NodeNetworkConfig's status as invalid
 		if r.restoreOnReconcileFailure {

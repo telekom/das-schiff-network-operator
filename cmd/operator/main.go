@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.) //nolint:gci
@@ -78,6 +79,7 @@ type operatorConfig struct {
 	processImportsAsStaticRoutes bool
 	enableIntentReconciler       bool
 	intentNamespace              string
+	garpAdminGroups              string
 	healthAddr                   string
 	metricsAddr                  string
 	webhookAddr                  string
@@ -111,6 +113,8 @@ func parseFlags() *operatorConfig {
 	flag.StringVar(&cfg.intentNamespace, "intent-namespace", "default",
 		"Namespace to watch for intent CRDs. Empty string means all namespaces (cluster-wide). "+
 			"Defaults to 'default' to avoid accidentally reconciling CRDs from all namespaces on first deployment.")
+	flag.StringVar(&cfg.garpAdminGroups, "garp-admin-groups", networkconnector.DefaultGratuitousARPAdminGroup,
+		"Comma-separated Kubernetes user groups allowed to enable spec.acceptGratuitousARP or change Network segments.")
 	flag.StringVar(&cfg.healthAddr, "health-addr", ":7085",
 		"bind address of health/readiness probes")
 	flag.StringVar(&cfg.metricsAddr, "metrics-addr", ":7084",
@@ -131,6 +135,7 @@ func main() {
 
 	cfg := parseFlags()
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&cfg.zapOpts)))
+	networkconnector.SetGratuitousARPAdminGroups(strings.Split(cfg.garpAdminGroups, ","))
 
 	host, portStr, err := net.SplitHostPort(cfg.webhookAddr)
 	if err != nil {
@@ -232,6 +237,10 @@ func setupRotator(mgr ctrl.Manager, disableRestartOnCertRefresh bool) error {
 			Name: "network-operator-validating-webhook-configuration",
 			Type: rotator.Validating,
 		},
+		{
+			Name: "network-operator-mutating-webhook-configuration",
+			Type: rotator.Mutating,
+		},
 	}
 
 	podNamespace := utils.GetNamespace()
@@ -309,6 +318,9 @@ func setupIntentReconciler(mgr manager.Manager, apiTimeout time.Duration, cfg *o
 
 	if err = (&networkv1alpha1.VRFRouteConfiguration{}).SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for VRFRouteConfiguration: %w", err)
+	}
+	if err = (&networkv1alpha1.Layer2NetworkConfiguration{}).SetupWebhookWithManager(mgr); err != nil {
+		return fmt.Errorf("unable to create webhook for Layer2NetworkConfiguration: %w", err)
 	}
 
 	if err = (&networkconnector.Network{}).SetupWebhookWithManager(mgr); err != nil {
@@ -401,6 +413,9 @@ func setupLegacyReconcilers(mgr manager.Manager, apiTimeout time.Duration, cfg *
 
 	if err = (&networkv1alpha1.VRFRouteConfiguration{}).SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create webhook for VRFRouteConfiguration: %w", err)
+	}
+	if err = (&networkv1alpha1.Layer2NetworkConfiguration{}).SetupWebhookWithManager(mgr); err != nil {
+		return fmt.Errorf("unable to create webhook for Layer2NetworkConfiguration: %w", err)
 	}
 
 	return nil

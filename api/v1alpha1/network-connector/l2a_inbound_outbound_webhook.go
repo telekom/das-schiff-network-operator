@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"reflect"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -33,30 +34,47 @@ var (
 	outboundlog = logf.Log.WithName("outbound-resource")
 )
 
-// SetupWebhookWithManager registers the Layer2Attachment webhook with the controller manager.
+// SetupWebhookWithManager registers the Layer2Attachment webhooks with the controller manager.
 func (r *Layer2Attachment) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	if err := builder.WebhookManagedBy(mgr, r).WithValidator(r).Complete(); err != nil {
+	if err := builder.WebhookManagedBy(mgr, r).
+		WithValidator(r).
+		WithDefaulter(&layer2AttachmentGARPDefaulter{reader: mgr.GetAPIReader()}).
+		Complete(); err != nil {
 		return fmt.Errorf("error building Layer2Attachment webhook: %w", err)
 	}
 	return nil
 }
 
+//+kubebuilder:webhook:path=/mutate-network-connector-sylvaproject-org-v1alpha1-layer2attachment,mutating=true,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=layer2attachments,verbs=create;update,versions=v1alpha1,name=mlayer2attachment.kb.io,admissionReviewVersions=v1
 //+kubebuilder:webhook:path=/validate-network-connector-sylvaproject-org-v1alpha1-layer2attachment,mutating=false,failurePolicy=fail,sideEffects=None,groups=network-connector.sylvaproject.org,resources=layer2attachments,verbs=create;update,versions=v1alpha1,name=vlayer2attachment.kb.io,admissionReviewVersions=v1
 
 var _ admission.Validator[*Layer2Attachment] = &Layer2Attachment{}
 
-func (*Layer2Attachment) ValidateCreate(_ context.Context, r *Layer2Attachment) (admission.Warnings, error) {
+func (*Layer2Attachment) ValidateCreate(ctx context.Context, r *Layer2Attachment) (admission.Warnings, error) {
 	l2alog.Info("validate create", "name", r.Name)
-	return nil, r.validateLayer2Attachment()
+	if err := r.validateLayer2Attachment(); err != nil {
+		return nil, err
+	}
+	if gratuitousARPRequested(r) {
+		if err := authorizeGratuitousARP(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
 }
 
-func (*Layer2Attachment) ValidateUpdate(_ context.Context, old, r *Layer2Attachment) (admission.Warnings, error) {
+func (*Layer2Attachment) ValidateUpdate(ctx context.Context, old, r *Layer2Attachment) (admission.Warnings, error) {
 	l2alog.Info("validate update", "name", r.Name)
 	if err := r.validateLayer2Attachment(); err != nil {
 		return nil, err
 	}
 	if old.Spec.InterfaceName != nil && (r.Spec.InterfaceName == nil || *r.Spec.InterfaceName != *old.Spec.InterfaceName) {
 		return nil, fmt.Errorf("spec.interfaceName is immutable once set")
+	}
+	if gratuitousARPRequested(r) && (!gratuitousARPRequested(old) || !reflect.DeepEqual(old.Spec.NodeSelector, r.Spec.NodeSelector)) {
+		if err := authorizeGratuitousARP(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return nil, nil
 }

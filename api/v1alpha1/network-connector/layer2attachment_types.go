@@ -105,6 +105,21 @@ type Layer2AttachmentSpec struct {
 	// +optional
 	DisableSegmentation *bool `json:"disableSegmentation,omitempty"`
 
+	// AcceptGratuitousARP makes the bridge accept gratuitous ARP on the nodes this
+	// attachment selects, for setups that move a virtual IP by gratuitous ARP,
+	// for example keepalived. When unset, the agent default applies: CRA-VSR
+	// rejects gratuitous ARP, CRA-FRR accepts it, and NWOP_L2_ACCEPT_GARP on the
+	// agent overrides both. Creating an attachment with true, changing it to
+	// true, or changing nodeSelector while it is true requires membership in an
+	// administrator group (operator flag --garp-admin-groups, default
+	// system:masters). The referenced Network's VLAN and VNI are recorded when
+	// the opt-in is approved, and the opt-in stays disabled while the Network is
+	// missing or resolves to a different segment. Changing the referenced
+	// Network's spec.vlan or spec.vni also requires an administrator group so
+	// the opt-in cannot follow the Network to a different bridge.
+	// +optional
+	AcceptGratuitousARP *bool `json:"acceptGratuitousARP,omitempty"`
+
 	// SRIOV is the SR-IOV configuration. When set, the CRA agent skips
 	// VXLAN/VLAN bridge setup and configures VF passthrough instead.
 	// +optional

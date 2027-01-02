@@ -57,6 +57,16 @@ spec:
             description: Layer2NetworkConfigurationSpec defines the desired state
               of Layer2NetworkConfiguration.
             properties:
+              acceptGratuitousARP:
+                description: |-
+                  Accept gratuitous ARP on the bridge of this network, for setups that move a virtual IP by
+                  gratuitous ARP, for example keepalived. When false, the agent default applies: CRA-VSR
+                  rejects gratuitous ARP, CRA-FRR accepts it, and NWOP_L2_ACCEPT_GARP on the agent overrides both.
+                  Enabling it, changing nodeSelector while it is enabled, or changing the VLAN/VNI while it is
+                  enabled requires membership in an administrator group (operator flag --garp-admin-groups,
+                  default system:masters). This API authorization check applies on CRA-FRR too; configure the
+                  administrator groups before upgrading.
+                type: boolean
               advertiseNeighbors:
                 description: If desired network-operator advertises host routes for
                   local neighbors

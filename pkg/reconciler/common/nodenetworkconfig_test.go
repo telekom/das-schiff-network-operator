@@ -77,6 +77,30 @@ func saveNodeNetworkConfigToFile(cfg *v1alpha1.NodeNetworkConfig, path string) e
 	return nil
 }
 
+// statusFailClient lets a test fail status updates after a number of writes.
+type statusFailClient struct {
+	client.Client
+	allowedUpdates int
+	updates        int
+}
+
+func (c *statusFailClient) Status() client.SubResourceWriter {
+	return &statusFailWriter{SubResourceWriter: c.Client.Status(), client: c}
+}
+
+type statusFailWriter struct {
+	client.SubResourceWriter
+	client *statusFailClient
+}
+
+func (w *statusFailWriter) Update(ctx context.Context, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+	w.client.updates++
+	if w.client.updates > w.client.allowedUpdates {
+		return errors.New("apiserver unavailable")
+	}
+	return w.SubResourceWriter.Update(ctx, obj, opts...)
+}
+
 // mockReconciler creates a reconciler with mocked dependencies for testing.
 // It bypasses the healthcheck initialization since we can't easily mock it.
 type mockReconciler struct {
@@ -102,6 +126,7 @@ func newMockReconciler(
 		NodeNetworkConfigPath:     configPath,
 		restoreOnReconcileFailure: opts.RestoreOnReconcileFailure,
 		localASN:                  int64(opts.LocalASN),
+		appliedStateID:            opts.AppliedStateID,
 	}
 
 	return &mockReconciler{
@@ -427,6 +452,153 @@ var _ = Describe("NodeNetworkConfigReconciler", func() {
 			fetched := &v1alpha1.NodeNetworkConfig{}
 			Expect(fakeClient.Get(context.Background(), client.ObjectKeyFromObject(cfg), fetched)).To(Succeed())
 			Expect(fetched.Status.ASNumber).To(BeZero())
+		})
+	})
+
+	Context("Reconcile with an AppliedStateID", func() {
+		It("applies an unchanged saved config again once when it was applied under another ID", func() {
+			cfg := createTestNodeNetworkConfig("1")
+			cfg.Status.ConfigStatus = operator.StatusProvisioned
+			fakeClient = fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithRuntimeObjects(cfg).
+				WithStatusSubresource(cfg).
+				Build()
+
+			// Saved before the agent had this ID, for example before an upgrade
+			// or with another NWOP_L2_ACCEPT_GARP.
+			Expect(saveNodeNetworkConfigToFile(createTestNodeNetworkConfig("1"), configPath)).To(Succeed())
+			saved, err := ReadNodeNetworkConfig(configPath)
+			Expect(err).ToNot(HaveOccurred())
+
+			r := newMockReconciler(mockCtrl, fakeClient, configPath, ReconcilerOptions{AppliedStateID: "policy/v2"})
+			r.NodeNetworkConfig = saved
+			r.mockApplier.EXPECT().ApplyConfig(gomock.Any(), gomock.Any()).Return(nil).Times(1)
+			r.setupHealthyHealthCheck()
+
+			_, err = r.Reconcile(context.Background())
+			Expect(err).ToNot(HaveOccurred())
+
+			stored, err := ReadNodeNetworkConfig(configPath)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.Annotations).To(HaveKeyWithValue(AppliedStateAnnotation, "policy/v2"))
+
+			// A restart with the same ID skips the unchanged config again.
+			restarted := newMockReconciler(mockCtrl, fakeClient, configPath, ReconcilerOptions{AppliedStateID: "policy/v2"})
+			restarted.NodeNetworkConfig = stored
+			restarted.mockHealthChecker.EXPECT().TaintsRemoved().Return(true)
+			_, err = restarted.Reconcile(context.Background())
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		for name, applyFails := range map[string]bool{"apply": true, "health check": false} {
+			It("restores the saved config with its own ID when the "+name+" fails after a policy change", func() {
+				cfg := createTestNodeNetworkConfig("1")
+				// The ID on the cluster object must not count.
+				cfg.Annotations = map[string]string{AppliedStateAnnotation: "policy/foreign"}
+				cfg.Status.ConfigStatus = operator.StatusProvisioned
+				fakeClient = fake.NewClientBuilder().
+					WithScheme(scheme).
+					WithRuntimeObjects(cfg).
+					WithStatusSubresource(cfg).
+					Build()
+
+				r := newMockReconciler(mockCtrl, fakeClient, configPath, ReconcilerOptions{
+					AppliedStateID: "policy/v1", RestoreOnReconcileFailure: applyFails,
+				})
+				Expect(r.storeConfig(createTestNodeNetworkConfig("1"), configPath)).To(Succeed())
+				r.appliedStateID = "policy/v2"
+
+				var applied []string
+				r.mockApplier.EXPECT().ApplyConfig(gomock.Any(), gomock.Any()).DoAndReturn(
+					func(_ context.Context, c *v1alpha1.NodeNetworkConfig) error {
+						applied = append(applied, c.Annotations[AppliedStateAnnotation])
+						if applyFails && len(applied) == 1 {
+							return errors.New("apply failed")
+						}
+						return nil
+					}).Times(2)
+				if !applyFails {
+					r.mockHealthChecker.EXPECT().CheckInterfaces().Return(errors.New("interface down"))
+					r.mockHealthChecker.EXPECT().UpdateReadinessCondition(gomock.Any(), corev1.ConditionFalse, gomock.Any(), gomock.Any()).Return(nil)
+				}
+
+				_, err := r.Reconcile(context.Background())
+				Expect(err).To(HaveOccurred())
+				Expect(applied).To(Equal([]string{"policy/v2", "policy/v1"}))
+
+				stored, err := ReadNodeNetworkConfig(configPath)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(stored.Annotations).To(HaveKeyWithValue(AppliedStateAnnotation, "policy/v1"))
+				Expect(fakeClient.Get(context.Background(), client.ObjectKeyFromObject(cfg), cfg)).To(Succeed())
+				Expect(cfg.Status.LastAttemptedPolicyID).To(Equal("policy/v2"))
+			})
+		}
+
+		It("keeps skipping a config saved without an ID when the agent has none", func() {
+			cfg := createTestNodeNetworkConfig("1")
+			cfg.Status.ConfigStatus = operator.StatusProvisioned
+			fakeClient = fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithRuntimeObjects(cfg).
+				WithStatusSubresource(cfg).
+				Build()
+
+			r := newMockReconciler(mockCtrl, fakeClient, configPath, ReconcilerOptions{})
+			r.NodeNetworkConfig = createTestNodeNetworkConfig("1")
+			r.mockHealthChecker.EXPECT().TaintsRemoved().Return(true)
+
+			_, err := r.Reconcile(context.Background())
+			Expect(err).ToNot(HaveOccurred())
+		})
+	})
+
+	Context("Reconcile with an invalid config and a policy change", func() {
+		It("records the attempted policy ID and retries when the policy changes", func() {
+			cfg := createTestNodeNetworkConfig("1")
+			cfg.Spec.ConfigHash = "config-hash"
+			fakeClient = fake.NewClientBuilder().
+				WithScheme(scheme).WithObjects(cfg).WithStatusSubresource(cfg).Build()
+
+			first := newMockReconciler(mockCtrl, fakeClient, configPath, ReconcilerOptions{AppliedStateID: "policy/v1"})
+			first.mockApplier.EXPECT().ApplyConfig(gomock.Any(), gomock.Any()).Return(errors.New("apply failed"))
+			_, err := first.Reconcile(context.Background())
+			Expect(err).To(HaveOccurred())
+			Expect(fakeClient.Get(context.Background(), client.ObjectKeyFromObject(cfg), cfg)).To(Succeed())
+			Expect(cfg.Status.ConfigStatus).To(Equal(operator.StatusInvalid))
+			Expect(cfg.Status.LastAttemptedPolicyID).To(Equal("policy/v1"))
+			Expect(first.NodeNetworkConfig).To(BeNil())
+
+			same := newMockReconciler(mockCtrl, fakeClient, configPath, ReconcilerOptions{AppliedStateID: "policy/v1"})
+			_, err = same.Reconcile(context.Background())
+			Expect(err).ToNot(HaveOccurred())
+			Expect(same.NodeNetworkConfig).To(BeNil())
+
+			changed := newMockReconciler(mockCtrl, fakeClient, configPath, ReconcilerOptions{AppliedStateID: "policy/v2"})
+			changed.mockApplier.EXPECT().ApplyConfig(gomock.Any(), gomock.Any()).Return(nil)
+			changed.setupHealthyHealthCheck()
+			_, err = changed.Reconcile(context.Background())
+			Expect(err).ToNot(HaveOccurred())
+			Expect(changed.NodeNetworkConfig.Status.ConfigStatus).To(Equal(operator.StatusProvisioned))
+			Expect(changed.NodeNetworkConfig.Status.LastAttemptedPolicyID).To(Equal("policy/v2"))
+		})
+
+		It("retries an already invalid config only when the stored policy differs", func() {
+			cfg := createTestNodeNetworkConfig("1")
+			cfg.Spec.ConfigHash = "config-hash"
+			cfg.Status.ConfigStatus = operator.StatusInvalid
+			cfg.Status.LastAppliedRevision = cfg.Spec.Revision
+			cfg.Status.LastAppliedConfigHash = cfg.Spec.ConfigHash
+			cfg.Status.LastAttemptedPolicyID = "policy/v1"
+			fakeClient = fake.NewClientBuilder().
+				WithScheme(scheme).WithObjects(cfg).WithStatusSubresource(cfg).Build()
+
+			changed := newMockReconciler(mockCtrl, fakeClient, configPath, ReconcilerOptions{AppliedStateID: "policy/v2"})
+			changed.mockApplier.EXPECT().ApplyConfig(gomock.Any(), gomock.Any()).Return(nil)
+			changed.setupHealthyHealthCheck()
+			_, err := changed.Reconcile(context.Background())
+			Expect(err).ToNot(HaveOccurred())
+			Expect(changed.NodeNetworkConfig.Status.LastAttemptedPolicyID).To(Equal("policy/v2"))
 		})
 	})
 
@@ -780,6 +952,32 @@ var _ = Describe("NodeNetworkConfigReconciler", func() {
 				Expect(err.Error()).To(ContainSubstring("healthcheck error"))
 				Expect(currentCfg.Status.ConfigStatus).To(Equal(operator.StatusInvalid))
 			})
+		})
+
+		It("restores the saved config even when invalidating status fails", func() {
+			currentCfg := createTestNodeNetworkConfig("2")
+			storedCfg := createTestNodeNetworkConfig("1")
+
+			base := fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithRuntimeObjects(currentCfg).
+				WithStatusSubresource(currentCfg).
+				Build()
+			failing := &statusFailClient{Client: base, allowedUpdates: 1}
+			fakeClient = failing
+
+			r := newMockReconciler(mockCtrl, fakeClient, configPath, ReconcilerOptions{})
+			r.NodeNetworkConfig = storedCfg
+
+			r.mockApplier.EXPECT().ApplyConfig(gomock.Any(), currentCfg).Return(nil)
+			r.mockHealthChecker.EXPECT().CheckInterfaces().Return(errors.New("interface down"))
+			r.mockHealthChecker.EXPECT().UpdateReadinessCondition(gomock.Any(), corev1.ConditionFalse, healthcheck.ReasonInterfaceCheckFailed, gomock.Any()).Return(nil)
+			r.mockApplier.EXPECT().ApplyConfig(gomock.Any(), storedCfg).Return(nil)
+
+			_, err := r.processConfig(context.Background(), currentCfg)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("apiserver unavailable"))
+			Expect(failing.updates).To(Equal(2))
 		})
 
 		Context("RestoreOnReconcileFailure behavior", func() {

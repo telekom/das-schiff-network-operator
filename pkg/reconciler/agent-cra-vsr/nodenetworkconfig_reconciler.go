@@ -25,20 +25,35 @@ import (
 
 	"github.com/telekom/das-schiff-network-operator/api/v1alpha1"
 	cra "github.com/telekom/das-schiff-network-operator/pkg/cra-vsr"
+	"github.com/telekom/das-schiff-network-operator/pkg/helpers/garp"
 	"github.com/telekom/das-schiff-network-operator/pkg/reconciler/common"
 )
 
 // CRAVSRConfigApplier implements the common.ConfigApplier interface for CRA-VSR.
 type CRAVSRConfigApplier struct {
 	craManager *cra.Manager
+	logger     logr.Logger
 }
 
 // ApplyConfig applies the network configuration using CRA-VSR manager.
 func (a *CRAVSRConfigApplier) ApplyConfig(ctx context.Context, cfg *v1alpha1.NodeNetworkConfig) error {
-	if err := a.craManager.ApplyConfiguration(ctx, &cfg.Spec); err != nil {
+	if err := a.craManager.ApplyConfiguration(ctx, resolveGratuitousARP(cfg, a.logger)); err != nil {
 		return fmt.Errorf("error applying cra configuration: %w", err)
 	}
 	return nil
+}
+
+// resolveGratuitousARP returns the spec of cfg with the effective gratuitous ARP
+// setting on every Layer 2 network. CRA-VSR rejects unless the network or the
+// NWOP_L2_ACCEPT_GARP that cfg was applied with asks for it.
+func resolveGratuitousARP(cfg *v1alpha1.NodeNetworkConfig, logger logr.Logger) *v1alpha1.NodeNetworkConfigSpec {
+	spec := cfg.Spec.DeepCopy()
+	for name, l2 := range spec.Layer2s {
+		accept := garp.Resolve(l2.AcceptGratuitousARP, cfg.Annotations[common.AppliedStateAnnotation], logger)
+		l2.AcceptGratuitousARP = accept != nil && *accept
+		spec.Layer2s[name] = l2
+	}
+	return spec
 }
 
 // NodeNetworkConfigReconciler wraps the common reconciler with CRA-VSR specific logic.
@@ -55,6 +70,7 @@ func NewNodeNetworkConfigReconciler(
 ) (*NodeNetworkConfigReconciler, error) {
 	configApplier := &CRAVSRConfigApplier{
 		craManager: craManager,
+		logger:     logger,
 	}
 
 	commonReconciler, err := common.NewNodeNetworkConfigReconciler(
@@ -65,6 +81,7 @@ func NewNodeNetworkConfigReconciler(
 		common.ReconcilerOptions{
 			RestoreOnReconcileFailure: false, // VSR cannot commit invalid configs
 			LocalASN:                  craManager.LocalASN(),
+			AppliedStateID:            garp.AppliedStateID(),
 		},
 	)
 	if err != nil {

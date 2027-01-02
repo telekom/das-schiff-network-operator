@@ -1,5 +1,31 @@
 ---
 apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: mutating-webhook-configuration
+webhooks:
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
+      path: /mutate-network-connector-sylvaproject-org-v1alpha1-layer2attachment
+  failurePolicy: Fail
+  name: mlayer2attachment.kb.io
+  rules:
+  - apiGroups:
+    - network-connector.sylvaproject.org
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - layer2attachments
+  sideEffects: None
+---
+apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
   name: validating-webhook-configuration
@@ -143,6 +169,26 @@ webhooks:
     - UPDATE
     resources:
     - layer2attachments
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
+      path: /validate-network-t-caas-telekom-com-v1alpha1-layer2networkconfiguration
+  failurePolicy: Fail
+  name: vlayer2networkconfiguration.kb.io
+  rules:
+  - apiGroups:
+    - network.t-caas.telekom.com
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - layer2networkconfigurations
   sideEffects: None
 - admissionReviewVersions:
   - v1

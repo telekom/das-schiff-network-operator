@@ -2682,6 +2682,10 @@ spec:
                 additionalProperties:
                   description: Layer2 represents a Layer 2 network configuration.
                   properties:
+                    acceptGratuitousARP:
+                      description: AcceptGratuitousARP indicates whether the bridge
+                        accepts gratuitous ARP.
+                      type: boolean
                     disableSegmentation:
                       description: DisableSegmentation indicates whether to disable
                         segmentation for the Layer 2 network.
@@ -4053,6 +4057,12 @@ spec:
               lastAppliedRevision:
                 description: LastAppliedRevision stores hash of the NodeConfigRevision
                   that was last applied to the node.
+                type: string
+              lastAttemptedPolicyID:
+                description: |-
+                  LastAttemptedPolicyID identifies the agent policy/state ID
+                  (ReconcilerOptions.AppliedStateID) of the last provisioning attempt.
+                  An invalid configuration is skipped only while this matches the current ID.
                 type: string
               lastSuccessfulConfigHash:
                 description: |-

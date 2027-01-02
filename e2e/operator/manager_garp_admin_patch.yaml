@@ -1,0 +1,7 @@
+# kubeadm 1.35 admin.conf authenticates with group kubeadm:cluster-admins, not
+# system:masters. Allow it in the e2e lab so the VLAN 501/503 opt-in fixtures
+# pass the Layer2NetworkConfiguration webhook without changing the production
+# default.
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: "--garp-admin-groups=kubeadm:cluster-admins,system:masters"

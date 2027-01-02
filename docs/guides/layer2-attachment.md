@@ -221,6 +221,7 @@ authoritative list.
 | `disableAnycast` | bool | Disable the anycast gateway. |
 | `disableNeighborSuppression` | bool | Disable neighbor suppression. |
 | `disableSegmentation` | bool | Disable TX/RX segmentation offload on the interface. |
+| `acceptGratuitousARP` | bool | Accept gratuitous ARP on the bridge. Unset: agent default, see below. |
 | `sriov.enabled` | bool | **Immutable.** SR-IOV VF passthrough; skips VXLAN/VLAN bridge setup. |
 | `nodeIPs.enabled` | bool | Assign per-node IPs from the referenced `Network`. |
 | `nodeIPs.reservedRanges` | []CIDR | Ranges within the Network reserved for pods, never allocated to nodes. |
@@ -296,7 +297,7 @@ spec:
 
 ### Disable anycast, neighbor suppression, or segmentation
 
-Three independent booleans tune the interface behaviour:
+Independent booleans tune the interface behaviour:
 
 ```yaml
 spec:
@@ -310,6 +311,117 @@ spec:
   lives elsewhere).
 - `disableNeighborSuppression` — turn off ARP/ND suppression on the segment.
 - `disableSegmentation` — turn off TX/RX segmentation offload on the interface.
+- `acceptGratuitousARP` — accept gratuitous ARP on the bridge, see below. The
+  setting belongs to the attachment, so it applies on the nodes that this
+  `Layer2Attachment` selects.
+
+!!! warning "CRA-VSR rejects gratuitous ARP by default"
+    On CRA-VSR nodes the bridge of a Layer 2 network ignores gratuitous ARP, so a
+    workload cannot announce another address of the network. CRA-FRR nodes keep
+    accepting it. Whether a bridge accepts gratuitous ARP is decided in this order:
+
+    1. `acceptGratuitousARP: true` on the network: accept.
+    2. `NWOP_L2_ACCEPT_GARP` on the agent DaemonSet: `always` accepts and `never`
+       rejects on every bridge of the node. Other values are ignored with a warning.
+    3. The agent default: CRA-VSR rejects, CRA-FRR accepts.
+
+    Setups that move a virtual IP by gratuitous ARP, for example keepalived, need
+    `acceptGratuitousARP: true` on CRA-VSR. Because it changes the bridge policy
+    for every user of the segment, creating an attachment with
+    `acceptGratuitousARP: true`, changing it to `true`, or changing
+    `spec.nodeSelector` while it stays `true` is rejected unless the request
+    comes from a member of an administrator group configured with the operator
+    flag `--garp-admin-groups` (default `system:masters`). Ordinary
+    `Layer2Attachment` write permissions alone are not enough; removing the
+    opt-in or updating unrelated fields does not require the admin group.
+    The workload operator records the referenced `Network`'s VLAN and VNI when
+    the opt-in is approved (on create, on enabling `acceptGratuitousARP`, or on
+    a `nodeSelector` change while it stays enabled). The intent builder enables
+    the opt-in only while the resolved `Network` has the same VLAN and VNI. If
+    the `Network` did not exist when the attachment was approved, or if its
+    VLAN/VNI later changed, the opt-in stays disabled. To approve the current
+    segment, an administrator can change `spec.nodeSelector` or toggle
+    `acceptGratuitousARP` off and on.
+
+    Changing `spec.vlan` or `spec.vni` on a `Network` requires membership in an
+    administrator group on workload clusters (validating webhook) and on the
+    management cluster (`config/management` policy), so an approved opt-in
+    cannot move to a different bridge. This Network edit restriction applies
+    even when no attachment opts in.
+
+    !!! warning "API authorization change also applies to CRA-FRR"
+        The administrator-group checks for `Layer2Attachment` /
+        `Layer2NetworkConfiguration` opt-in changes and for `Network`
+        `spec.vlan`/`spec.vni` changes are API authorization changes separate
+        from the CRA-VSR runtime default. They also affect CRA-FRR clusters,
+        even when no attachment opts in, and can break existing editors or
+        provisioning automation. Before upgrading:
+
+        - add the groups of everyone and everything that edits these fields to
+          the workload operator flag `--garp-admin-groups` (comma-separated,
+          default `system:masters`);
+        - update the literal `'system:masters'` group expressions in
+          `config/management/garp_validation_policy.yaml` to the same group
+          list before applying the management bundle;
+        - include the `network-sync` client identity on workload clusters
+          (its CAPI kubeconfig is normally cluster-admin, i.e.
+          `system:masters`; otherwise include its group in
+          `--garp-admin-groups`).
+
+        Without this, Network VLAN/VNI edits by non-`system:masters` users and
+        opt-in changes are denied after the upgrade, including on CRA-FRR.
+
+    On a management cluster that syncs intent to workload clusters, the
+    workload operator only sees the `network-sync` client, not the author of the
+    change. Install `config/management` (including its
+    `ValidatingAdmissionPolicy`, Kubernetes 1.30+) so the group checks for the
+    attachment opt-in and for Network `spec.vlan`/`spec.vni` changes run on
+    the management cluster against the author's groups; configure the policy's
+    group list to match the workload operator's `--garp-admin-groups` before
+    upgrading. The workload operator still requires the `network-sync` client
+    identity to be an administrator there.
+    The CRA-VSR default changes when the
+    new agent DaemonSet rolls out, not through a `NetworkConfigRevision` canary.
+    When the agent starts with another gratuitous ARP policy (first start of
+    this release, or a changed `NWOP_L2_ACCEPT_GARP`), it applies its unchanged
+    `NodeNetworkConfig` once more, so existing bridges take the new setting
+    without a network change. On CRA-FRR, upgrade the CRA before the agent: an
+    older CRA ignores the setting without an error. If the agent came first,
+    restart its pod after the CRA upgrade to apply the configuration again.
+
+    If applying or the health check after it fails, the agent restores the last
+    configuration that worked, with the gratuitous ARP policy it was applied with.
+    Both are in the file that `--nodenetworkconfig-path` names. The shipped
+    DaemonSets keep this file inside the container, so it is gone after a pod or
+    container restart, also after a changed `NWOP_L2_ACCEPT_GARP`. Until the new
+    agent has applied a configuration once, it has nothing to restore: the node
+    keeps what the failed attempt left, and the agent reports the error and tries
+    again if the configuration worked on this node before. To accept
+    gratuitous ARP again as before this release, set `NWOP_L2_ACCEPT_GARP=always`,
+    also if the variable was unset then. Put the file on a `hostPath` to restore
+    across restarts.
+
+    On CRA-FRR, rejecting needs `net.ipv4.conf.all.arp_accept=0` in the network
+    namespace of the CRA, which is the kernel default. The kernel uses the larger
+    of the global and the bridge value, so with another global value the kernel
+    still accepts gratuitous ARP on every bridge. The CRA does not check this.
+
+    Limit on CRA-FRR: rejecting covers only gratuitous ARP, where the sender and
+    target address are the same. Neighbour sync still learns from an unsolicited
+    ARP reply with a different target address and creates an entry for it,
+    because nodes with anycast gateways receive replies to other nodes' requests.
+    That is looser than the kernel with `arp_accept=0`.
+
+    Neighbour sync also reads the policy and the neighbour table before it writes
+    an entry, and the kernel has no "update only" request. So one gratuitous ARP
+    can still leave an entry on a rejecting bridge if it arrives in the moment in
+    which the entry of that address expires, or in which the policy changes to
+    reject. From then on it is an existing entry: it stays while its sender
+    answers, and later gratuitous ARP can update it.
+
+    Rejecting also only stops new entries: gratuitous ARP still changes the MAC
+    address of an entry that exists, so it does not stop a workload from taking
+    over an address that is already in use.
 
 ## Verify
 
