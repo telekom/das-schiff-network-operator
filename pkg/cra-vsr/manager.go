@@ -19,6 +19,7 @@ package cra
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -333,6 +334,9 @@ func (m *Manager) apply(ctx context.Context, nodeCfg *v1alpha1.NodeNetworkConfig
 	}
 
 	if lost, err := m.nc.commitOnce(ctx); lost || err != nil {
+		if lost || errors.Is(err, context.DeadlineExceeded) {
+			m.applied = nil // the router may have committed or not
+		}
 		return lost, err
 	}
 	m.running = vrouter

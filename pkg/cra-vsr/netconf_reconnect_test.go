@@ -41,6 +41,9 @@ import (
 
 const ncEOM = "]]>]]>"
 
+// opCommit is the name of a commit in the test server.
+const opCommit = "commit"
+
 var ncMessageID = regexp.MustCompile(`message-id="([^"]*)"`)
 
 // ncTestServer is an in-process NETCONF-over-SSH server (base:1.0 framing). Each
@@ -185,7 +188,7 @@ func (s *ncTestServer) session(ch ssh.Channel, id int, idle *time.Timer) {
 		op := "other"
 		switch {
 		case strings.Contains(msg, "<commit"):
-			op = "commit"
+			op = opCommit
 		case strings.Contains(msg, "<default-operation>replace<"):
 			op = string(Replace)
 		case strings.Contains(msg, "<default-operation>merge<"):
@@ -206,7 +209,7 @@ func (s *ncTestServer) session(ch ssh.Channel, id int, idle *time.Timer) {
 				candidate = []string{string(Replace)}
 			case string(Merge):
 				candidate = append(candidate, string(Merge))
-			case "commit":
+			case opCommit:
 				s.commits = append(s.commits, append([]string(nil), candidate...))
 				s.running = s.applied
 			case string(Startup):
@@ -318,7 +321,7 @@ func TestApplyConfiguration_SessionDrop(t *testing.T) {
 			// The commit is never retried in a new session; the whole
 			// sequence runs again there.
 			name:     "drop between merge and commit",
-			drop:     dropFirst("commit"),
+			drop:     dropFirst(opCommit),
 			sessions: 2,
 			commits:  [][]string{full},
 		},

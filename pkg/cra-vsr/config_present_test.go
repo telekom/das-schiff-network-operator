@@ -120,6 +120,34 @@ func TestApplyConfiguration_RestartBeforeReadBack(t *testing.T) {
 	requirePresent(t, m, false)
 }
 
+// Without an answer to the commit, the router may run the old or the new
+// configuration. The names of the apply before say nothing about it.
+func TestApplyConfiguration_UnknownCommitOutcome(t *testing.T) {
+	for name, lost := range map[string]bool{"timeout": false, "session lost": true} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			spec := &v1alpha1.NodeNetworkConfigSpec{}
+			srv, m := startRestartTestServer(t)
+			require.NoError(t, m.ApplyConfiguration(ctx, spec, true))
+			requirePresent(t, m, true)
+
+			m.nc.timeout = time.Second
+			srv.mu.Lock()
+			srv.drop = func(_ int, op string) bool {
+				srv.hang.Store(op == opCommit)
+				return lost && op == opCommit
+			}
+			srv.mu.Unlock()
+			require.Error(t, m.ApplyConfiguration(ctx, spec, true))
+			requirePresent(t, m, false)
+		})
+	}
+}
+
+func TestNewNetconf_ConnectTimeout(t *testing.T) {
+	require.Equal(t, connectTimeout, NewNetconf(nil, "", "", time.Minute).sshConfig.Timeout)
+}
+
 func TestSend_DropsASilentSession(t *testing.T) {
 	for name, request := range map[string]func(context.Context, *Manager) error{
 		"CRA_TIMEOUT": func(ctx context.Context, m *Manager) error {
@@ -128,12 +156,12 @@ func TestSend_DropsASilentSession(t *testing.T) {
 		},
 		"deadline of a metrics scrape": func(ctx context.Context, m *Manager) error {
 			m.nc.timeout = time.Minute
-			ctx, cancel := context.WithTimeout(ctx, minSilence+100*time.Millisecond)
+			ctx, cancel := context.WithTimeout(ctx, minSilence+time.Second)
 			defer cancel()
 			_, err := m.GetMetrics(ctx)
 			return err
 		},
-		"commit": func(ctx context.Context, m *Manager) error {
+		opCommit: func(ctx context.Context, m *Manager) error {
 			lost, err := m.nc.commitOnce(ctx)
 			require.False(t, lost)
 			return err

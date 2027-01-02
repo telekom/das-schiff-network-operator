@@ -65,7 +65,7 @@ func TestManager_ScrapesDoNotInterleaveWithApply(t *testing.T) {
 	require.Len(t, ops, 2*applies*6+2*scrapes)
 	for i, op := range ops {
 		if op == string(Startup) {
-			require.Equal(t, []string{string(Running), string(Startup), string(Replace), string(Merge), "commit", string(Running)}, ops[i-1:i+5], "apply at RPC %d was interleaved", i)
+			require.Equal(t, []string{string(Running), string(Startup), string(Replace), string(Merge), opCommit, string(Running)}, ops[i-1:i+5], "apply at RPC %d was interleaved", i)
 		}
 	}
 }
